@@ -72,6 +72,26 @@ def _configure_library() -> None:
             NgSpiceShared.LIBRARY_PATH = found
 
 
+# Messages ngspice writes to stderr during an analysis that succeeds. Version 47
+# reports completed gmin stepping; earlier releases also name the solver.
+_NOTE = re.compile(
+    r"Note: (Starting dynamic gmin stepping|Dynamic gmin stepping completed)"
+    r"|Using \w+(?: [\d.]+)? as Direct Linear Solver"
+)
+
+
+def informational(stderr: str) -> bool:
+    """True if stderr holds only known notes, with every gmin stepping finished."""
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    started = lines.count("Note: Starting dynamic gmin stepping")
+    finished = lines.count("Note: Dynamic gmin stepping completed")
+    return (
+        bool(lines)
+        and all(_NOTE.fullmatch(line) for line in lines)
+        and started == finished
+    )
+
+
 def _batch(path: Path) -> dict[str, np.ndarray]:
     with TemporaryDirectory() as directory:
         raw = Path(directory) / "plot.raw"
@@ -135,14 +155,9 @@ def simulate(deck: str, path: Path) -> dict[str, np.ndarray]:
                 try:
                     engine.run()
                 except NgSpiceCommandError:
-                    # PySpice 1.5 treats every stderr message as an error. This
-                    # exact pair is informational and the analysis has returned.
+                    # PySpice 1.5 treats every stderr message as an error.
                     if (
-                        engine.stderr.splitlines()
-                        != [
-                            "Note: Starting dynamic gmin stepping",
-                            "Note: Dynamic gmin stepping completed",
-                        ]
+                        not informational(engine.stderr)
                         or "No. of Data Rows" not in engine.stdout
                     ):
                         raise
