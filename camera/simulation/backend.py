@@ -1,5 +1,9 @@
 """Execute the saved deck with PySpice. Retry shared-interface errors in batch.
 
+libngspice is a process-wide singleton, so shared-library runs are serialized.
+Independent decks run concurrently as separate ngspice batch processes, which
+produce bit-identical results to the shared interface.
+
 Locating ngspice, in order of precedence:
 
 * ``NGSPICE_EXECUTABLE`` and ``NGSPICE_LIBRARY_PATH`` name the console program
@@ -10,6 +14,7 @@ Locating ngspice, in order of precedence:
 * Otherwise the programs on ``PATH`` and the platform's library search.
 """
 
+from concurrent.futures import ThreadPoolExecutor
 import ctypes.util
 import logging
 import os
@@ -174,6 +179,39 @@ def simulate(deck: str, path: Path) -> dict[str, np.ndarray]:
                 "Retrying %s in ngspice batch mode (%s)", path, error
             )
             data = _batch(path)
+    return _checked(data, path)
+
+
+def _checked(data, path):
     if not data or any(not np.isfinite(v).all() for v in data.values()):
         raise RuntimeError(f"Invalid simulation results for {path}")
     return data
+
+
+def simulate_batch(deck: str, path: Path) -> dict[str, np.ndarray]:
+    """Run one deck in its own ngspice process. Safe to call from threads."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(deck)
+    return _checked(_batch(path), path)
+
+
+def workers(requested: int | None = None) -> int:
+    return requested if requested and requested > 0 else os.cpu_count() or 1
+
+
+def concurrency(jobs: int, simulator=simulate, requested: int | None = None) -> int:
+    """Processes used for ``jobs`` decks. A custom simulator (for example a
+    benchmark meter) and hosts without the ngspice executable run one at a time."""
+    if simulator is not simulate or shutil.which(executable()) is None:
+        return 1
+    return max(1, min(jobs, workers(requested)))
+
+
+def run_all(jobs, simulator=simulate, requested: int | None = None):
+    """Simulate (deck, path) jobs and return their data in order."""
+    jobs = list(jobs)
+    count = concurrency(len(jobs), simulator, requested)
+    if count == 1:
+        return [simulator(deck, path) for deck, path in jobs]
+    with ThreadPoolExecutor(count) as pool:
+        return list(pool.map(lambda job: simulate_batch(*job), jobs))

@@ -36,6 +36,16 @@ upload = (
     else None
 )
 model = panel.selectbox("Analog circuit", ("reference", "components"))
+solver = (
+    panel.selectbox(
+        "Solver",
+        ("auto", "segmented", "monolithic"),
+        help="Segmented splits the readout into verified parallel time windows. "
+        "Monolithic solves the whole frame as one deck.",
+    )
+    if model == "reference"
+    else "auto"
+)
 rows = panel.number_input("Sensor height (rows)", min_value=1, value=10)
 cols = panel.number_input("Sensor width (columns)", min_value=1, value=10)
 channels = (
@@ -56,6 +66,7 @@ cfg = Config(
     rows=rows,
     cols=cols,
     model=model,
+    solver=solver,
     channels=channels,
     partitioned=partitioned,
     probe_row=probe_row,
@@ -87,7 +98,9 @@ if estimate is not None:
     panel.caption(f"Previous runtime at these settings: {estimate:.2f} s")
 else:
     panel.caption(
-        "Runtime reference: 10×10 reference checkerboard ≈ 3.1 s. Component timing depends on bank size and scene."
+        "Runtime reference (14-core M3 Max): reference 10×10 ≈ 0.2 s, 32×32 ≈ 1 s "
+        "segmented. Components 10×10 ≈ 2 min in one bank, ≈ 2 s with ten "
+        "simulated-separately banks."
     )
 if panel.button("Acquire"):
     with st.spinner("Simulating sensor and readout"):
@@ -104,9 +117,11 @@ if "capture" in st.session_state:
         width=300,
     )
     clipped = np.count_nonzero((r.volts < 0) | (r.volts >= used.adc_range))
+    solve = r.diagnostics
     st.caption(
         f"{used.exposure*1000:g} ms · gain {used.gain}× · {used.bits} bits · "
-        f"{clipped} ADC inputs outside range · {r.seconds:.2f} s · {out}"
+        f"{clipped} ADC inputs outside range · {r.seconds:.2f} s "
+        f"({solve.get('solver')}, {solve.get('decks_solved')} decks) · {out}"
     )
     a, b = st.columns(2)
     a.write("ADC matrix")

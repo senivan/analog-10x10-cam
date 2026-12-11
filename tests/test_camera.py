@@ -1,14 +1,15 @@
 from dataclasses import replace
+import json
 
 import numpy as np
 import pytest
 from PIL import Image
 
 from camera.adc.ideal import quantize
-from camera.controller.timing import START
+from camera.controller.timing import START, Timing
 from camera.optics.scenes import frames, scene
 from camera.sensor.config import Config
-from camera.simulation.acquire import acquire
+from camera.simulation.acquire import acquire, build
 from experiments.run import ac_bench, cutoff
 
 
@@ -121,6 +122,66 @@ def test_moving_exposure(tmp_path):
     mean = np.mean([frame for _, frame in seq[:4]], axis=0)
     swing = cfg.full_power * cfg.responsivity * cfg.exposure / (cfg.cint + 4e-12)
     np.testing.assert_allclose(r.volts, cfg.black + swing * mean, atol=0.001)
+
+
+@pytest.mark.parametrize("slot", [40e-6, 4e-6])
+def test_segmented_matches_monolithic(tmp_path, slot):
+    # Random light maximizes pixel-to-pixel steps; at 4 us the chain does not
+    # settle within a slot, so warm-up must carry several pixels of memory.
+    cfg = Config(slot=slot, tolerance=0.02, probe_row=6, probe_col=3)
+    light = np.random.default_rng(3).uniform(0, 1, (cfg.rows, cfg.cols))
+    seq = [(0.0, light)]
+    mono = acquire(replace(cfg, solver="monolithic"), seq, tmp_path / "m.cir")
+    seg = acquire(replace(cfg, solver="segmented"), seq, tmp_path / "s.cir")
+    assert seg.diagnostics["solver"] == "segmented"
+    assert seg.diagnostics["segments"] > 1
+    assert seg.diagnostics["max_overlap_error_V"] <= seg.diagnostics["tolerance_V"]
+    np.testing.assert_allclose(seg.volts, mono.volts, atol=5e-6, rtol=0)
+    np.testing.assert_array_equal(seg.samples, mono.samples)
+    sampled = np.interp(seg.samples, seg.traces["time"], seg.traces["adc"])
+    np.testing.assert_array_equal(
+        seg.codes.ravel(), quantize(sampled, cfg.bits, cfg.adc_range)
+    )
+    assert set(seg.traces) == set(mono.traces)
+    # Probe nodes are stitched from another deck. Compare them at the scan
+    # apertures, away from 100 ns hold-acquisition edges where the two
+    # adaptive grids resolve the same RC charge at different points.
+    for node in ("pd63", "x63.hr", "x63.hs"):
+        at = lambda r: np.interp(r.samples, r.traces["time"], r.traces[node])
+        np.testing.assert_allclose(at(seg), at(mono), atol=5e-6, rtol=0)
+    manifest = json.loads((tmp_path / "s.segments.json").read_text())
+    assert sum(s["last"] - s["first"] + 1 for s in manifest) == cfg.rows * cfg.cols
+    assert (tmp_path / "m.cir").read_text() == (tmp_path / "s.cir").read_text()
+
+
+def test_segment_warmup_escalates(tmp_path, monkeypatch):
+    # Start with a single warm-up pixel at a 4 us slot. The overlap check must
+    # detect the unsettled chain and re-solve with longer history.
+    import camera.simulation.acquire as module
+
+    monkeypatch.setattr(module, "warmup", lambda cfg: 1)
+    cfg = Config(rows=4, cols=8, slot=4e-6, segment=8, solver="segmented")
+    seq = [(0.0, np.random.default_rng(1).uniform(0, 1, (cfg.rows, cfg.cols)))]
+    seg = acquire(cfg, seq, tmp_path / "s.cir")
+    mono = acquire(replace(cfg, solver="monolithic"), seq, tmp_path / "m.cir")
+    assert seg.diagnostics["decks_solved"] > seg.diagnostics["segments"]
+    assert seg.diagnostics["max_overlap_error_V"] <= seg.diagnostics["tolerance_V"]
+    np.testing.assert_allclose(seg.volts, mono.volts, atol=5e-5, rtol=0)
+
+
+def test_segment_deck_contents():
+    cfg = Config(rows=4, cols=4)
+    timing = Timing(cfg.exposure, cfg.slot, 16)
+    seq = frames("checkerboard", cfg)
+    full = build(cfg, seq, timing)
+    part = build(cfg, seq, timing, range(5, 9), timing.read + 9 * cfg.slot)
+    assert "Vidle" not in full and "Vidle" in part
+    assert [f"Iphoto{i} " in part for i in range(16)] == [5 <= i < 9 for i in range(16)]
+    assert "v(pd0)" in full and "v(pd0)" not in part and "v(adc)" in part
+    with pytest.raises(ValueError):
+        Config(model="components", solver="segmented")
+    with pytest.raises(ValueError):
+        Config(solver="fast")
 
 
 def test_divider(tmp_path):
