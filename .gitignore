@@ -3,3 +3,7 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 results/ui/
+
+# Per-run segment decks written by the segmented solver
+*.segments/
+*.segments.json

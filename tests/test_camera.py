@@ -136,7 +136,11 @@ def test_segmented_matches_monolithic(tmp_path, slot):
     assert seg.diagnostics["solver"] == "segmented"
     assert seg.diagnostics["segments"] > 1
     assert seg.diagnostics["max_overlap_error_V"] <= seg.diagnostics["tolerance_V"]
-    np.testing.assert_allclose(seg.volts, mono.volts, atol=5e-6, rtol=0)
+    # At 4 us the chain never settles. Halving a 10 ns maximum step still moves
+    # samples by ~100 uV there, so two time discretizations agreeing within
+    # 1/32 LSB is the meaningful bound; at 40 us they agree to 5 uV.
+    atol = 5e-6 if slot >= 40e-6 else 25e-6
+    np.testing.assert_allclose(seg.volts, mono.volts, atol=atol, rtol=0)
     np.testing.assert_array_equal(seg.samples, mono.samples)
     sampled = np.interp(seg.samples, seg.traces["time"], seg.traces["adc"])
     np.testing.assert_array_equal(
@@ -182,6 +186,85 @@ def test_segment_deck_contents():
         Config(model="components", solver="segmented")
     with pytest.raises(ValueError):
         Config(solver="fast")
+
+
+def test_noise_sources_are_opt_in_and_per_pixel():
+    cfg = Config(rows=4, cols=4)
+    timing = Timing(cfg.exposure, cfg.slot, 16)
+    seq = frames("checkerboard", cfg)
+    quiet = build(cfg, seq, timing)
+    assert "Inoise" not in quiet and " en" not in quiet and "Vndiff" not in quiet
+    noisy = replace(cfg, noise=True)
+    full = build(noisy, seq, timing)
+    part = build(noisy, seq, timing, range(5, 9), timing.read + 9 * cfg.slot)
+    for name in ("diff", "gain", "comp", "filter", "driver"):
+        assert f"Vn{name} en{name} " in full and f"X{name} en{name} " in full
+    # A subset deck carries the same pixel noise as the full deck.
+    lines = lambda deck: {l for l in deck.splitlines() if l.startswith("Inoise")}
+    assert lines(part) == {l for l in lines(full) if l.split()[0][6:] in "5678"}
+    assert len(lines(part)) == 4
+    # Its amplifier noise is the full waveform's samples over its window.
+    joined = lambda deck: deck.replace("\n+ ", " ")
+    window = joined(part).split("Vndiff ")[1].split(")")[0].split()[5:-1]
+    assert " ".join(window) in joined(full)
+    assert build(replace(noisy, seed=11), seq, timing) != full
+    with pytest.raises(ValueError):
+        Config(model="components", noise=True)
+
+
+def test_pixel_noise_statistics():
+    from camera.circuits.pixel import BOLTZMANN, ELECTRON, JUNCTION, KICK
+    from camera.circuits.pixel import pixel_noise
+
+    cfg = Config(rows=100, cols=100, noise=True)
+    timing = Timing(cfg.exposure, cfg.slot, 1)
+    light = np.full((1, 10000), 0.5)
+    caps = np.full(10000, cfg.cint)
+    current, peak = pixel_noise(cfg, np.array([0.0]), light, caps, timing.close)
+    charge = (0.5 * cfg.full_power * cfg.responsivity + cfg.dark) * cfg.exposure
+    assert np.std(current * cfg.exposure) == pytest.approx(
+        np.sqrt(ELECTRON * charge), rel=0.03
+    )
+    kelvin = cfg.temperature + 273.15
+    assert np.std(peak * KICK / 2) == pytest.approx(
+        np.sqrt(BOLTZMANN * kelvin * (cfg.cint + JUNCTION)), rel=0.03
+    )
+    # Independent streams: shot and kTC samples are uncorrelated.
+    assert abs(np.corrcoef(current, peak)[0, 1]) < 0.05
+
+
+def test_noisy_capture_is_deterministic_per_seed(tmp_path):
+    cfg = Config(rows=2, cols=2, noise=True, gain=16)
+    seq = [(0.0, np.full((2, 2), 0.05))]
+    a = acquire(cfg, seq, tmp_path / "a.cir")
+    b = acquire(cfg, seq, tmp_path / "b.cir")
+    c = acquire(replace(cfg, seed=11), seq, tmp_path / "c.cir")
+    quiet = acquire(replace(cfg, noise=False), seq, tmp_path / "q.cir")
+    np.testing.assert_array_equal(a.volts, b.volts)
+    assert np.all(a.volts != c.volts)
+    # Gain 16: a few hundred microvolts RMS, far below the signal.
+    deviation = np.concatenate([a.volts - quiet.volts, c.volts - quiet.volts])
+    assert 20e-6 < np.sqrt(np.mean(deviation**2)) < 2e-3
+
+
+def test_segmented_matches_monolithic_with_noise(tmp_path):
+    # Short slots keep the monolithic noise grid small and leave the chain
+    # unsettled between pixels, so warm-up must carry noise history too.
+    cfg = Config(
+        rows=4, cols=8, slot=4e-6, segment=8, noise=True, probe_row=2, probe_col=5
+    )
+    seq = [(0.0, np.random.default_rng(5).uniform(0, 1, (cfg.rows, cfg.cols)))]
+    mono = acquire(replace(cfg, solver="monolithic"), seq, tmp_path / "m.cir")
+    seg = acquire(replace(cfg, solver="segmented"), seq, tmp_path / "s.cir")
+    assert seg.diagnostics["segments"] == 4
+    assert seg.diagnostics["max_overlap_error_V"] <= seg.diagnostics["tolerance_V"]
+    # Unsettled 4 us chain: see test_segmented_matches_monolithic.
+    np.testing.assert_allclose(seg.volts, mono.volts, atol=25e-6, rtol=0)
+    for node in ("pd21", "x21.hr", "x21.hs"):
+        at = lambda r: np.interp(r.samples, r.traces["time"], r.traces[node])
+        np.testing.assert_allclose(at(seg), at(mono), atol=5e-6, rtol=0)
+    quiet = acquire(replace(cfg, noise=False, solver="monolithic"), seq, tmp_path / "q.cir")
+    assert np.abs(mono.volts - quiet.volts).max() > 10e-6
 
 
 def test_divider(tmp_path):
