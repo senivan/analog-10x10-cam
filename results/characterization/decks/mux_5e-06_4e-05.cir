@@ -72,10 +72,14 @@ Vcds cg 0 3.3
 Vbypass bg 0 0
 Xref br ref cg select
 Xnom nominal ref bg select
-Rplus ref plus 1meg
-Rblack plus black 1meg
-Rminus bs minus 1meg
-Rdiff cds minus 1meg
+* Unity buffers: the selected reference and the signal bus drive the arms
+* through ~0 Ω, so bus and selector-switch resistance cause no gain error.
+Xbufr ref rb rb amp
+Xbufs bs sb sb amp
+Rplus rb plus 10k
+Rblack plus black 10k
+Rminus sb minus 10k
+Rdiff cds minus 10k
 Xdiff plus minus cds amp
 Xgain cds fb pga amp
 Vmulti multi 0 0
@@ -112,6 +116,18 @@ Xdriver filtered driven driven amp
 Riso driven adc 47
 Cadc adc 0 20p
 Radc adc 0 10meg
+Vtick tick 0 PWL(0 0 0.01003 1 0.010032 0 0.010034 1 0.010036 0 0.010038 1 0.01004 0 0.010042 1
++ 0.010044 0 0.010046 1 0.010048 0 0.01005 1 0.010052 0 0.010054 1 0.010056 0 0.010058 1
++ 0.01006 0 0.010062 1 0.010064 0 0.010066 1 0.010068 0 0.01007 1 0.010072 0 0.010074 1
++ 0.010076 0 0.010078 1 0.01008 0 0.010082 1 0.010084 0 0.010086 1 0.010088 0 0.01009 1
++ 0.010092 0 0.010094 1 0.010096 0 0.010098 1 0.0101 0 0.010102 1 0.010104 0 0.010106 1
++ 0.010108 0 0.01011 1 0.010112 0 0.010114 1 0.010116 0 0.010118 1 0.01012 0 0.010122 1
++ 0.010124 0 0.010126 1 0.010128 0 0.01013 1 0.010132 0 0.010134 1 0.010136 0 0.010138 1
++ 0.01014 0 0.010142 1 0.010144 0 0.010146 1 0.010148 0 0.01015 1 0.010152 0 0.010154 1
++ 0.010156 0 0.010158 1 0.01016 0 0.010162 1 0.010164 0 0.010166 1 0.010168 0 0.01017 1
++ 0.010172 0 0.010174 1 0.010176 0 0.010178 1 0.01018 0 0.010182 1 0.010184 0 0.010186 1
++ 0.010188 0 0.01019 1)
+Rtick tick 0 1meg
 
 Rbr br 0 1T
 Rbs bs 0 1T

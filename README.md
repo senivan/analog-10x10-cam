@@ -87,4 +87,18 @@ python -m pip install -r requirements-ui.txt
 python -m streamlit run app.py
 ```
 
-The characterization runner writes plots, CSV tables, measured summaries and the decks used for each sweep. The local Streamlit instrument previews the input, runs acquisitions on demand and displays pixelated output, ADC codes, clipping, histogram and selectable node waveforms. It retains each session's latest acquisition under `results/ui/`. A default 10×10 checkerboard took approximately 3.2 s on the validation host. Scene, timing, solver version and host affect runtime.
+The characterization runner writes plots, CSV tables, measured summaries and the decks used for each sweep. The local Streamlit instrument previews the input, runs acquisitions on demand and displays pixelated output, ADC codes, clipping, histogram and selectable node waveforms. It retains each session's latest acquisition under `results/ui/`. Scene, timing, solver version and host affect runtime.
+
+## Performance
+
+Reference arrays of 32 pixels or more are solved as verified, parallel readout segments by default. A segment deck contains the shared readout chain, one window of pixels and a warm-up run of the pixels read just before it. Neighbouring segments are cross-checked to 1/16 of a 12-bit LSB (50 µV), and any segment that disagrees is re-solved with a longer warm-up. Against the single-deck solve, every tested scene differs by under 1 µV at the ADC apertures, with identical codes. Physical component banks run in parallel. On a 14-core M3 Max:
+
+| Capture | Before | Now |
+|---|---:|---:|
+| Reference 10×10 | 2.9 s | 0.15 s |
+| Reference 32×32 | 251 s | 1.0 s |
+| Reference 128×128 | ≈ 18 h (extrapolated) | 18.6 s |
+| Components 10×10, 10 partitioned banks | 12.7 s | 2.0 s |
+| Components 10×10, one bank | 122 s | 122 s (needs one coupled solve) |
+
+`--solver monolithic` restores the single-deck solve. `--segment` sets the pixels per segment, and `--workers` caps the number of parallel ngspice processes. Parallel solves need the ngspice console program; without it, decks run one at a time through the shared library. Each capture writes `solve.json`, which records the solver, the deck count and the measured segment agreement. [Method, verification and limits](docs/performance.md)

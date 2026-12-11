@@ -3,6 +3,7 @@
 import csv
 from dataclasses import replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import argparse
 
 import matplotlib
@@ -14,8 +15,14 @@ from scipy.integrate import trapezoid
 from scipy.interpolate import interp1d
 
 from camera.adc.ideal import quantize
-from camera.circuits.frontend import amplifier, frontend
-from camera.circuits.pixel import MODELS
+from camera.circuits.frontend import (
+    AMPS,
+    NOISE_STEP,
+    amplifier,
+    densities,
+    frontend,
+)
+from camera.circuits.pixel import BOLTZMANN, ELECTRON, JUNCTION, MODELS
 from camera.cli import save_capture
 from camera.controller.timing import START
 from camera.optics.scenes import frames
@@ -100,6 +107,200 @@ def cutoff(freq, magnitude):
             interp1d(magnitude[window], np.log(freq[window]))(magnitude[0] / np.sqrt(2))
         )
     )
+
+
+def bandwidth(cfg, path):
+    """Filter-and-driver cutoff and equivalent noise bandwidth from an AC bench."""
+    d = ac_bench(cfg, path)
+    f = d["frequency"].real
+    transfer = abs(d["adc"] / d["pga"])
+    # Extend measured, flat passband down to DC. Tail beyond 100 MHz is negligible.
+    return cutoff(f, transfer), f[0] + trapezoid((transfer / transfer[0]) ** 2, f)
+
+
+def amplifier_noise_prediction(cfg, path):
+    """Output RMS (V) of each chain noise source, from AC transfer benches:
+    every amplifier's input noise and every signal resistor's thermal noise.
+
+    Each simulated source is white at its density, linearly interpolated on a
+    NOISE_STEP grid, which weights its spectrum by sinc^4(f*NOISE_STEP).
+    """
+    result = {}
+    for name, density in densities(cfg).items():
+        deck = (
+            f"Noise transfer from the {name} amplifier input\n"
+            + MODELS
+            + str(amplifier())
+            + frontend(cfg, {name: "DC 0 AC 1"})
+            + f"""
+Vdd vdd 0 {cfg.supply}
+Vr br 0 DC {cfg.reset}
+Vs bs 0 {cfg.reset - (cfg.adc_range / 2 - cfg.black) / cfg.gain}
+.save v(adc)
+.ac dec 48 100 100meg
+.end
+"""
+        )
+        d = simulate(deck, path.with_name(f"{path.stem}_{name}{path.suffix}"))
+        f = d["frequency"].real
+        power = density**2 * abs(d["adc"]) ** 2 * np.sinc(f * NOISE_STEP) ** 4
+        result[name] = float(np.sqrt(f[0] * power[0] + trapezoid(power, f)))
+    return result
+
+
+def pixel_noise_prediction(cfg, level):
+    """Shot and kTC RMS (V) on the integration node for a uniform level."""
+    capacitance = cfg.cint + JUNCTION
+    charge = (level * cfg.full_power * cfg.responsivity + cfg.dark) * cfg.exposure
+    shot = np.sqrt(ELECTRON * charge) / capacitance
+    ktc = np.sqrt(BOLTZMANN * (cfg.temperature + 273.15) / capacitance)
+    return shot, ktc
+
+
+CDS_ARMS = ("Rplus", "Rblack", "Rminus", "Rdiff")
+
+
+def combined(rms, names):
+    """Combined RMS of independent sources."""
+    return float(np.sqrt(sum(rms[name] ** 2 for name in names if name in rms)))
+
+
+def noise_sweep(root, decks, taus=(0.5e-6, 1e-6, 2e-6, 5e-6), seeds=10):
+    """Uniform 10x10 field, noise on, several filter time constants.
+
+    A noise-free frame sets the light level so the ADC input sits at the
+    centre of the mid-scale code bin at each gain. Every (gain, tau) point then
+    repeats the frame with ``seeds`` independent noise realizations.
+
+    Temporal RMS is each pixel's standard deviation across frames. Spatial RMS
+    is the standard deviation across pixels within one frame. The first pixel
+    read is left out of the spatial figure and reported as an offset: it
+    settles from the idle chain rather than from an equal neighbour, which at
+    long tau is a deterministic error, not noise.
+    """
+    base = Config(noise=True, solver="segmented")
+    lsb = base.adc_range / 2**base.bits
+    swing = base.full_power * base.responsivity * base.exposure / (base.cint + JUNCTION)
+    rows, detail, summary = [], [], []
+    # With sub-LSB noise the code RMS depends on where the level sits within a
+    # code bin, so aim the noise-free frame at the centre of the mid-scale bin.
+    target = (2 ** (base.bits - 1) + 0.5) * lsb
+    for gain in (1, 16):
+        for tau in taus:
+            cfg = replace(base, gain=gain, filter_tau=tau)
+            tag = f"noise_g{gain}_tau{tau*1e6:g}"
+            level = (target - base.black) / (gain * swing)
+            for _ in range(3):
+                light = [(0.0, np.full((cfg.rows, cfg.cols), level))]
+                quiet = acquire(
+                    replace(cfg, noise=False), light, decks / f"{tag}_quiet.cir"
+                )
+                error = np.median(quiet.volts) - target
+                if abs(error) < lsb / 20:
+                    break
+                level -= error / (gain * swing)
+            # Noisy decks carry ~10 MB of noise waveforms each and are fully
+            # reproducible from the seed, so they are not kept.
+            with TemporaryDirectory() as scratch:
+                captures = [
+                    acquire(
+                        replace(cfg, seed=seed), light, Path(scratch) / f"s{seed}.cir"
+                    )
+                    for seed in range(1, seeds + 1)
+                ]
+            volts = np.array([c.volts.ravel() for c in captures])
+            codes = np.array([c.codes.ravel() for c in captures], dtype=float)
+            temporal = np.sqrt(np.mean(volts.var(axis=0, ddof=1)))
+            spatial = np.sqrt(np.mean(volts[:, 1:].var(axis=1, ddof=1)))
+            temporal_codes = np.sqrt(np.mean(codes.var(axis=0, ddof=1)))
+            spatial_codes = np.sqrt(np.mean(codes[:, 1:].var(axis=1, ddof=1)))
+            first = np.mean(volts[:, 0] - np.median(volts[:, 1:], axis=1))
+            cut, enbw = bandwidth(cfg, decks / f"{tag}_ac.cir")
+            amps = amplifier_noise_prediction(cfg, decks / f"{tag}_noise.cir")
+            shot, ktc = pixel_noise_prediction(cfg, level)
+            predicted = np.sqrt(gain**2 * (shot**2 + ktc**2) + sum(v**2 for v in amps.values()))
+            rows.append(
+                (
+                    enbw / 1000,
+                    f"{gain}×",
+                    temporal * 1e6,
+                    spatial * 1e6,
+                    predicted * 1e6,
+                    temporal_codes,
+                    spatial_codes,
+                )
+            )
+            detail.append(
+                (
+                    gain,
+                    tau * 1e6,
+                    level,
+                    cut / 1000,
+                    enbw / 1000,
+                    float(np.mean([c.volts.mean() for c in captures])),
+                    temporal * 1e6,
+                    spatial * 1e6,
+                    temporal / lsb,
+                    temporal_codes,
+                    spatial_codes,
+                    predicted * 1e6,
+                    gain * shot * 1e6,
+                    gain * ktc * 1e6,
+                    *(amps[name] * 1e6 for name in AMPS),
+                    combined(amps, CDS_ARMS) * 1e6,
+                    combined(amps, set(amps) - set(AMPS) - set(CDS_ARMS)) * 1e6,
+                    first * 1e6,
+                    float(np.mean([c.seconds for c in captures])),
+                )
+            )
+    with (root / "13_noise_detail.csv").open("w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(
+            (
+                "gain",
+                "filter tau (us)",
+                "light level",
+                "filter cutoff (kHz)",
+                "ENBW (kHz)",
+                "mean ADC input (V)",
+                "temporal RMS (uV)",
+                "spatial RMS (uV)",
+                "temporal RMS (LSB)",
+                "temporal RMS (codes)",
+                "spatial RMS (codes)",
+                "predicted RMS (uV)",
+                "shot (uV at ADC)",
+                "kTC (uV at ADC)",
+                *(f"{name} amp (uV at ADC)" for name in AMPS),
+                "CDS resistors (uV at ADC)",
+                "PGA and filter resistors (uV at ADC)",
+                "first pixel offset (uV)",
+                "seconds per frame",
+            )
+        )
+        writer.writerows(detail)
+    plot(
+        root,
+        "13_noise",
+        (
+            "filter ENBW (kHz)",
+            "PGA gain",
+            "temporal RMS (μV)",
+            "spatial RMS (μV)",
+            "predicted RMS (μV)",
+            "temporal RMS (codes)",
+            "spatial RMS (codes)",
+        ),
+        rows,
+        logx=True,
+    )
+    for row in detail:
+        summary.append(
+            f"Noise at gain {row[0]}, tau {row[1]:g} us (ENBW {row[4]:.1f} kHz): "
+            f"temporal {row[6]:.1f} uV, spatial {row[7]:.1f} uV, predicted {row[11]:.1f} uV; "
+            f"{row[9]:.3f} / {row[10]:.3f} codes; first pixel {row[-2]:+.0f} uV."
+        )
+    return summary
 
 
 def run(root: Path, image_config: Config | None = None):
@@ -283,12 +484,8 @@ def run(root: Path, image_config: Config | None = None):
 
     noise_rows = []
     for tau in (1e-6, 2e-6, 5e-6):
-        d = ac_bench(replace(base, filter_tau=tau), decks / f"filter_{tau}.cir")
-        f = d["frequency"].real
-        transfer = abs(d["adc"] / d["pga"])
-        # Extend measured, flat passband down to DC. Tail beyond 100 MHz is negligible.
-        enbw = f[0] + trapezoid((transfer / transfer[0]) ** 2, f)
-        noise_rows.append((tau * 1e6, "AC", cutoff(f, transfer), enbw))
+        cut, enbw = bandwidth(replace(base, filter_tau=tau), decks / f"filter_{tau}.cir")
+        noise_rows.append((tau * 1e6, "AC", cut, enbw))
     plot(
         root,
         "09_noise_bandwidth",
@@ -379,6 +576,8 @@ def run(root: Path, image_config: Config | None = None):
     summary.append(
         f"Maximum post-shutter inversion effect is {np.max(abs(a.volts-b.volts))*1e6:.3f} μV."
     )
+    if base.model == "reference":
+        summary.extend(noise_sweep(root, decks))
     (root / "summary.txt").write_text("\n".join(summary) + "\n", encoding="utf-8")
 
 
@@ -398,6 +597,11 @@ if __name__ == "__main__":
         action="store_true",
         help="solve the image sweep by hardware bank",
     )
+    parser.add_argument(
+        "--noise-only",
+        action="store_true",
+        help="run only experiment 13, noise against filter bandwidth",
+    )
     args = parser.parse_args()
     cfg = Config(
         model=args.model,
@@ -411,4 +615,9 @@ if __name__ == "__main__":
         if args.model == "components"
         else "results/characterization"
     )
-    run(root, cfg)
+    if args.noise_only:
+        (root / "decks").mkdir(parents=True, exist_ok=True)
+        lines = noise_sweep(root, root / "decks")
+        (root / "noise_summary.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    else:
+        run(root, cfg)

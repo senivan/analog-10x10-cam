@@ -1,10 +1,18 @@
-100 pF, 10 ms full light gives 2.04701 V at the ADC. At 1 s it gives 3.07642 V.
+100 pF, 10 ms full light gives 2.04726 V at the ADC. At 1 s it gives 3.07527 V.
 Full light, diode mode gives 0.6255, 0.5621, 0.5077 V at 0, 27, 50 °C.
-At τ=2 μs the bright-to-dark ADC residual goes from 833.25 mV at a 2 μs slot to -0.001 mV at 40 μs.
+At τ=2 μs the bright-to-dark ADC residual goes from 863.14 mV at a 2 μs slot to -0.002 mV at 40 μs.
 Gain 16 measures 15.9974 V/V with 249.6 kHz bandwidth. Filter and driver cutoff is 79.5 kHz.
-A 100 mV reset sweep changes the bypass output by 99.982 mV and CDS output by 0.0026 mV.
-At 10 ms and 8×, the bright column reaches 4.9757 V and clips to code 4095.
-8-bit midpoint reconstruction RMS error on the 32 samples is 3.7214 mV.
-10-bit midpoint reconstruction RMS error on the 32 samples is 0.9490 mV.
-12-bit midpoint reconstruction RMS error on the 32 samples is 0.2487 mV.
+A 100 mV reset sweep changes the bypass output by 99.993 mV and CDS output by 0.0015 mV.
+At 10 ms and 8×, the bright column reaches 4.9757 V and converts to code 4095.
+8-bit midpoint reconstruction RMS error on the 32 samples is 3.7299 mV.
+10-bit midpoint reconstruction RMS error on the 32 samples is 0.9669 mV.
+12-bit midpoint reconstruction RMS error on the 32 samples is 0.2249 mV.
 Maximum post-shutter inversion effect is 0.000 μV.
+Noise at gain 1, tau 0.5 us (ENBW 446.9 kHz): temporal 74.0 uV, spatial 73.7 uV, predicted 76.2 uV; 0.000 / 0.000 codes; first pixel -14 uV.
+Noise at gain 1, tau 1 us (ENBW 236.2 kHz): temporal 69.7 uV, spatial 69.5 uV, predicted 72.4 uV; 0.000 / 0.000 codes; first pixel -12 uV.
+Noise at gain 1, tau 2 us (ENBW 121.6 kHz): temporal 67.3 uV, spatial 67.1 uV, predicted 70.1 uV; 0.000 / 0.000 codes; first pixel -11 uV.
+Noise at gain 1, tau 5 us (ENBW 49.5 kHz): temporal 66.0 uV, spatial 65.9 uV, predicted 68.5 uV; 0.000 / 0.000 codes; first pixel -1360 uV.
+Noise at gain 16, tau 0.5 us (ENBW 446.9 kHz): temporal 455.7 uV, spatial 455.9 uV, predicted 469.5 uV; 0.620 / 0.624 codes; first pixel -81 uV.
+Noise at gain 16, tau 1 us (ENBW 236.2 kHz): temporal 397.0 uV, spatial 398.7 uV, predicted 412.0 uV; 0.560 / 0.560 codes; first pixel -46 uV.
+Noise at gain 16, tau 2 us (ENBW 121.6 kHz): temporal 341.2 uV, spatial 343.2 uV, predicted 353.5 uV; 0.479 / 0.487 codes; first pixel -30 uV.
+Noise at gain 16, tau 5 us (ENBW 49.5 kHz): temporal 286.4 uV, spatial 288.3 uV, predicted 292.3 uV; 0.399 / 0.403 codes; first pixel -1638 uV.

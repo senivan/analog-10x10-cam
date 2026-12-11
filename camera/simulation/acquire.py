@@ -10,8 +10,8 @@ from PySpice.Spice.Netlist import Circuit
 
 from camera.adc.ideal import quantize
 from camera.circuits import components
-from camera.circuits.frontend import amplifier, frontend
-from camera.circuits.pixel import MODELS, pixel
+from camera.circuits.frontend import amplifier, amplifier_noise, frontend
+from camera.circuits.pixel import MODELS, noise_source, pixel, pixel_noise
 from camera.controller.timing import EDGE, START, Timing, gate
 from camera.optics.scenes import current_source
 from camera.sensor.config import Config
@@ -21,6 +21,8 @@ from camera.simulation.backend import concurrency, run_all, simulate
 CHAIN = ("br", "bs", "cds", "pga", "filtered", "adc")
 # Amplifier gain-bandwidth product in the reference front end.
 GBW = 4e6
+# Forced breakpoints per pixel slot when the chain does not settle in a slot.
+TICKS = 20
 
 
 @dataclass
@@ -83,6 +85,8 @@ def build(
         -cfg.tolerance, cfg.tolerance, (n, 2)
     )
     light = images.reshape(len(times), -1)
+    if cfg.noise:
+        shot, kick = pixel_noise(cfg, times, light, cfg.cint * factors[:, 0], timing.close)
     for i in pixels:
         c.I(f"photo{i}", f"pd{i}", 0, current_source(times, light[:, i], cfg))
         t = timing.read + i * cfg.slot
@@ -104,6 +108,8 @@ def build(
             rl=cfg.leakage,
             dark=cfg.dark,
         )
+        if cfg.noise:
+            c.I(f"noise{i}", f"pd{i}", 0, noise_source(shot[i], kick[i], timing.close))
     saved = [f"pd{probe}", f"x{probe}.hr", f"x{probe}.hs"] if probe in pixels else []
     saved += CHAIN
     idle = ""
@@ -118,10 +124,36 @@ Vidlegate idlegate 0 {gate(timing.read, until)}
 Sidlebr idle br idlegate 0 gate
 Sidlebs idle bs idlegate 0 gate
 """
+    noise = None
+    if cfg.noise:
+        # Only over this deck's pixel slots: past them the probe-holding
+        # segment runs on for the probe nodes, whose readout is unused.
+        noise = amplifier_noise(
+            cfg,
+            timing.read,
+            timing.end,
+            timing.read + pixels.start * cfg.slot,
+            timing.read + pixels.stop * cfg.slot,
+        )
+    ticks = ""
+    if not settles(cfg):
+        # The chain carries part of each pixel into the next slot. The adaptive
+        # step then under-resolves the settling (1.2 mV at a 40 us slot and
+        # 5 us filter, 3-4 mV at 4 us), so an unloaded clock places breakpoints
+        # every slot/20 over this deck's own slots, on an absolute grid that
+        # every segment deck shares.
+        first = timing.read + pixels.start * cfg.slot
+        last = timing.read + pixels.stop * cfg.slot
+        step = cfg.slot / TICKS
+        grid = first + step * np.arange(round((last - first) / step) + 1)
+        points = ["0 0"] + [f"{t:.12g} {k % 2}" for k, t in enumerate(grid, 1)]
+        lines = (" ".join(points[i : i + 8]) for i in range(0, len(points), 8))
+        ticks = "Vtick tick 0 PWL(" + "\n+ ".join(lines) + ")\nRtick tick 0 1meg\n"
     raw = (
         MODELS
-        + frontend(cfg)
+        + frontend(cfg, noise)
         + idle
+        + ticks
         + f"""
 Rbr br 0 1T
 Rbs bs 0 1T
@@ -136,13 +168,23 @@ Cbs bs 0 30p
     return str(c) + raw + ".end\n"
 
 
+def chain_tau(cfg: Config) -> float:
+    """Slowest readout-chain time constant: the filter, or the PGA at high gain."""
+    return max(cfg.filter_tau, cfg.gain / (2 * pi * GBW))
+
+
+def settles(cfg: Config) -> bool:
+    """True if a full-scale step decays below 20 uV within one pixel slot."""
+    return cfg.slot >= 12 * chain_tau(cfg)
+
+
 def warmup(cfg: Config) -> int:
     """Initial count of already-owned pixels replayed ahead of a segment.
 
     The readout chain remembers earlier pixels through its slowest pole. After
     twelve time constants a full-scale step has decayed below 20 uV.
     """
-    tau = max(cfg.filter_tau, cfg.gain / (2 * pi * GBW))
+    tau = chain_tau(cfg)
     return ceil(12 * tau / cfg.slot) + 1
 
 
