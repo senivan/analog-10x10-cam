@@ -26,7 +26,7 @@ from camera.simulation.backend import simulate
 
 def plot(root, name, columns, rows, *, logx=False):
     """First two columns are sweep coordinate and series name."""
-    with (root / f"{name}.csv").open("w", newline="") as f:
+    with (root / f"{name}.csv").open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(columns)
         writer.writerows(rows)
@@ -379,7 +379,7 @@ def run(root: Path, image_config: Config | None = None):
     summary.append(
         f"Maximum post-shutter inversion effect is {np.max(abs(a.volts-b.volts))*1e6:.3f} μV."
     )
-    (root / "summary.txt").write_text("\n".join(summary) + "\n")
+    (root / "summary.txt").write_text("\n".join(summary) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
