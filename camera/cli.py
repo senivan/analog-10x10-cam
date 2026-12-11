@@ -52,7 +52,7 @@ def main():
     capture = acquire(cfg, frames(name, cfg), out / "camera.cir")
     save_capture(out, cfg, capture)
     print(
-        f"{cfg.rows} × {cfg.cols} in {capture.seconds:.2f} s, codes "
+        f"{cfg.rows} x {cfg.cols} in {capture.seconds:.2f} s, codes "
         f"{capture.codes.min()} to {capture.codes.max()}, files in {out}"
     )
 

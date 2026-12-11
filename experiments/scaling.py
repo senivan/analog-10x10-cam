@@ -1,7 +1,8 @@
-"""Measure each physical bank solve in a fresh ngspice process (POSIX)."""
+"""Measure each physical bank solve in a fresh ngspice process."""
 
 import argparse
 import csv
+import ctypes
 from dataclasses import asdict
 import json
 import os
@@ -22,7 +23,49 @@ from camera.cli import save_capture
 from camera.optics.scenes import frames
 from camera.sensor.config import Config
 from camera.simulation.acquire import acquire
-from camera.simulation.backend import read_raw
+from camera.simulation.backend import executable, read_raw
+
+
+def run_measured(command, cwd, log):
+    """Run a child to completion. Return its exit code and peak resident MiB."""
+    proc = subprocess.Popen(command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT)
+    if hasattr(os, "wait4"):
+        _, status, usage = os.wait4(proc.pid, 0)
+        proc.returncode = os.waitstatus_to_exitcode(status)
+        # ru_maxrss is in bytes on macOS and in KiB on Linux.
+        return proc.returncode, usage.ru_maxrss / (
+            2**20 if sys.platform == "darwin" else 1024
+        )
+    proc.wait()
+    return proc.returncode, windows_peak_working_set(proc) / 2**20
+
+
+def windows_peak_working_set(proc) -> int:
+    """Peak working set in bytes of an exited child, read from its open handle."""
+    from ctypes import wintypes
+
+    class Counters(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + [
+            (name, ctypes.c_size_t)
+            for name in (
+                "PeakWorkingSetSize",
+                "WorkingSetSize",
+                "QuotaPeakPagedPoolUsage",
+                "QuotaPagedPoolUsage",
+                "QuotaPeakNonPagedPoolUsage",
+                "QuotaNonPagedPoolUsage",
+                "PagefileUsage",
+                "PeakPagefileUsage",
+            )
+        ]
+
+    query = ctypes.WinDLL("kernel32", use_last_error=True).K32GetProcessMemoryInfo
+    query.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+    counters = Counters(cb=ctypes.sizeof(Counters))
+    # Popen keeps the process handle open after wait(), so the counters survive.
+    if not query(int(proc._handle), ctypes.byref(counters), counters.cb):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return counters.PeakWorkingSetSize
 
 
 def census(flat):
@@ -66,18 +109,13 @@ quit
             )
             start = perf_counter()
             with (work / "log").open("w") as log:
-                proc = subprocess.Popen(
-                    ["ngspice", "-n", "-b", "run.cir"],
-                    cwd=work,
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
+                returncode, peak = run_measured(
+                    [executable(), "-n", "-b", "run.cir"], work, log
                 )
-                _, status, usage = os.wait4(proc.pid, 0)
-                proc.returncode = os.waitstatus_to_exitcode(status)
             seconds = perf_counter() - start
-            log = (work / "log").read_text()
+            log = (work / "log").read_text(errors="replace")
             if (
-                proc.returncode
+                returncode
                 or "aborted" in log.lower()
                 or not (work / "plot.raw").exists()
             ):
@@ -90,8 +128,7 @@ quit
             self.runs.append(
                 dict(
                     solve_s=seconds,
-                    peak_MiB=usage.ru_maxrss
-                    / (2**20 if sys.platform == "darwin" else 1024),
+                    peak_MiB=peak,
                     nodes=nodes,
                     elements=elements,
                     netlist_bytes=len(deck.encode()),
@@ -155,7 +192,7 @@ def report(root):
                         + ".control\nlisting e > flat.txt\nquit\n.endc\n.end\n"
                     )
                     subprocess.run(
-                        ["ngspice", "-n", "-b", "census.cir"],
+                        [executable(), "-n", "-b", "census.cir"],
                         cwd=work,
                         check=True,
                         capture_output=True,
@@ -166,7 +203,7 @@ def report(root):
         else:
             row["sensor_nodes"] = row["nodes"]
             row["sensor_elements"] = row["elements"]
-    with (root / "scaling.csv").open("w") as f:
+    with (root / "scaling.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=rows[0])
         w.writeheader()
         w.writerows(rows)
