@@ -67,6 +67,25 @@ def test_read_raw_rejects_missing_data(tmp_path):
         read_raw(path)
 
 
+GMIN = "Note: Starting dynamic gmin stepping\nNote: Dynamic gmin stepping completed\n"
+
+
+@pytest.mark.parametrize(
+    "stderr, expected",
+    [
+        (GMIN, True),
+        ("Using SPARSE 1.3 as Direct Linear Solver\n", True),
+        ("Using KLU as Direct Linear Solver\n" + GMIN, True),
+        ("", False),
+        ("Note: Starting dynamic gmin stepping\n", False),
+        (GMIN + "Error: no such vector out\n", False),
+        ("doAnalyses: TRAN:  Timestep too small\n", False),
+    ],
+)
+def test_informational_stderr(stderr, expected):
+    assert backend.informational(stderr) is expected
+
+
 def test_executable_override(monkeypatch):
     monkeypatch.setenv("NGSPICE_EXECUTABLE", "/opt/spice/ngspice")
     assert backend.executable() == "/opt/spice/ngspice"
