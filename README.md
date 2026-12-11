@@ -14,27 +14,75 @@ python -m camera.cli checkerboard --model components --height 4 --width 8 --chan
 
 [Component schematics, timing and BOM](docs/component-camera.md) · [Device models and sources](camera/circuits/models/README.md) · [Component and scalability measurements](docs/phase2-results.md)
 
-## Install on macOS ARM64
+## Install
 
-From the repository root, use a native ARM64 Homebrew Python and ngspice.
+The project needs Python 3.11 or newer, PySpice 1.5 and ngspice with its shared library, libngspice. Run every command from the repository root. The published measurements use ngspice 47. Distribution packages of older versions pass the test suite, but their numerical results have not been compared with the published ones.
+
+### macOS ARM64
+
+Use a native ARM64 Homebrew Python and ngspice.
 
 ```sh
-brew install python@3.12 ngspice
+brew install python@3.12 ngspice libngspice
 "$(brew --prefix python@3.12)/bin/python3.12" -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -m pytest -q
 ```
 
-The validated environment used Python 3.12.14, PySpice 1.5 and Homebrew ngspice/libngspice 47. On Debian-like systems install Python with venv support, ngspice and libngspice0, then use the same venv and pip steps. The Linux instructions have not been exercised here.
-
-Homebrew's shared library discovery worked on the test machine. If the loader cannot locate the dylib, set the following variable before starting Python.
+The validated environment used Python 3.12.14, PySpice 1.5 and Homebrew ngspice/libngspice 47. Homebrew's shared library discovery worked on the test machine. If the loader cannot locate the dylib, set the following variable before starting Python.
 
 ```sh
 export NGSPICE_LIBRARY_PATH="$(brew --prefix libngspice)/lib/libngspice.dylib"
 ```
 
-PySpice 1.5 warns that version 47 is unsupported. The divider, pixel and full-array transients worked through the shared interface. On some bias points PySpice treats ngspice convergence-stepping diagnostics as a command failure even after successful stepping. The runner accepts the completed dynamic-gmin note pair when data rows were returned. For other shared command failures it retries the saved deck with the ngspice executable and reads its binary raw output. Both paths reject nonfinite data. Acquisition checks the final simulation time.
+### Linux
+
+On Debian and Ubuntu install the distribution's ngspice program and runtime library. The backend finds `libngspice.so.0` without the `-dev` package.
+
+```sh
+sudo apt-get install python3 python3-venv ngspice libngspice0
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pytest -q
+```
+
+The suite passes with the packaged ngspice 42 on Ubuntu 24.04 and ngspice 39 on Debian 12. For the validated version, build ngspice 47 from the [release source](https://sourceforge.net/projects/ngspice/files/ng-spice-rework/47/) twice, once for the library and once for the program, then refresh the loader cache. Install `build-essential bison flex libreadline-dev` first.
+
+```sh
+mkdir build-lib && cd build-lib && ../configure --with-ngshared --enable-cider --disable-debug && make -j && sudo make install && cd ..
+mkdir build-bin && cd build-bin && ../configure --enable-cider --disable-debug --without-x && make -j && sudo make install && cd ..
+sudo ldconfig
+```
+
+On Ubuntu 24.04 this build reproduces the published characterization summary exactly.
+
+### Windows
+
+Use 64-bit Python 3.11 or newer from python.org or winget. The installer downloads the official ngspice 47 packages, checks their checksums and places them in `%LOCALAPPDATA%\Programs\ngspice`, where the backend finds them. It needs no PATH change and no administrator rights.
+
+```powershell
+py -m venv .venv
+.venv\Scripts\activate
+python -m pip install -r requirements.txt
+python scripts\install_ngspice_windows.py
+python -m pytest -q
+```
+
+The official packages need three corrections, which the installer applies. The shared-library package lacks two DLLs that `ngspice.dll` imports. Its startup script loads code models from a fixed `C:\Spice64` path. The program package's startup script selects ASCII raw output. On Windows `ngspice.exe` is a GUI program, so the backend uses the console build `ngspice_con.exe`. This setup was verified with Python 3.11 on Windows 11. Set `PYTHONUTF8=1` if experiment scripts fail to print units such as μs in a non-UTF-8 console.
+
+### Locating ngspice
+
+The backend loads libngspice through PySpice and retries a failed shared run with the console program. These variables override discovery on any platform.
+
+| Variable | Meaning |
+|---|---|
+| `NGSPICE_LIBRARY_PATH` | Full path of the shared library |
+| `NGSPICE_EXECUTABLE` | Console program used for batch runs and benchmarks |
+| `NGSPICE_HOME` | Windows only: folder holding `Spice64` and `Spice64_dll`, if not the default |
+
+PySpice 1.5 warns that ngspice 47 is unsupported. The divider, pixel and full-array transients work through the shared interface. PySpice treats any ngspice stderr message as a command failure. The runner accepts known informational notes, completed dynamic-gmin stepping and the solver name, when data rows were returned. For other shared command failures it retries the saved deck with the ngspice program and reads its binary or ASCII raw output. Older releases word their gmin notes differently, so more of their runs take this slower path. Both paths reject nonfinite data. Acquisition checks the final simulation time.
 
 ## Acquire
 
