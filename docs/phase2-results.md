@@ -33,6 +33,8 @@ A 3×5 moving scene with two unequal-width banks and seeded 1% capacitor toleran
 
 ## Simulation and scan time
 
+These timings predate segmented reference solves and parallel bank execution. [Current runtimes](performance.md)
+
 The scalability experiment uses a 10 ms exposure, a 40 μs slot and a checkerboard. Wall time measures construction, circuit execution and sampling. Peak memory is the largest individual ngspice child RSS measured with POSIX wait4. It excludes Python, disk output and other processes. Timings are individual runs on a shared host. The plotted sweep changes both pixel count and hardware bank count. [Benchmark CSV](../results/phase2/scaling/scaling.csv) · [Runtime and memory plots](../results/phase2/scaling/scaling.png)
 
 | Rows × columns | Banks | Execution | Wall time | Peak ngspice RSS | Physical scan |
