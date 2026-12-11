@@ -64,4 +64,4 @@ python -m experiments.scaling --size 64 64 --channels 64 --partitioned
 python -m pytest -q
 ```
 
-Use a fresh output directory for each capture. To rerun a bank independently, run `ngspice -b -r bank.raw path/to/camera.bank0.cir`. The benchmark harness reads child peak RSS with wait4 on macOS and Linux, and the child's peak working set on Windows. The published measurements were taken on ARM64 macOS with ngspice 47. [Performance and electrical comparisons](phase2-results.md)
+Use a fresh output directory for each capture. To rerun a bank independently, run `ngspice -b -r bank.raw path/to/camera.bank0.cir`, using `ngspice_con` on Windows. The benchmark harness reads child peak RSS with wait4 on macOS and Linux, and the child's peak working set on Windows. The published measurements were taken on ARM64 macOS with ngspice 47. [Performance and electrical comparisons](phase2-results.md)
