@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import logging
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 from threading import Lock
@@ -26,8 +27,9 @@ def _batch(path: Path) -> dict[str, np.ndarray]:
 
 
 def read_raw(raw: Path) -> dict[str, np.ndarray]:
-    header, payload = raw.read_bytes().split(b"Binary:\n", 1)
-    metadata, variables = header.decode().split("Variables:\n")
+    # Windows builds of ngspice terminate header lines with CRLF.
+    header, payload = re.split(rb"Binary:\r?\n", raw.read_bytes(), maxsplit=1)
+    metadata, variables = header.decode().replace("\r\n", "\n").split("Variables:\n")
     fields = dict(line.split(":", 1) for line in metadata.splitlines() if ":" in line)
     n = int(fields["No. Variables"])
     names = [
