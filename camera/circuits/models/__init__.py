@@ -24,6 +24,6 @@ def library() -> str:
     return (
         original
         + "\n"
-        + (ROOT / "devices.lib").read_text()
-        + (ROOT / "1N4148.lib").read_text()
+        + (ROOT / "devices.lib").read_text(encoding="utf-8")
+        + (ROOT / "1N4148.lib").read_text(encoding="utf-8")
     )

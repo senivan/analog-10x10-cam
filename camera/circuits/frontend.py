@@ -128,7 +128,7 @@ Vbypass bg 0 {0 if cfg.cds else 3.3}
 Xref br ref cg select
 Xnom nominal ref bg select
 * Unity buffers: the selected reference and the signal bus drive the arms
-* through ~0 Ω, so bus and selector-switch resistance cause no gain error.
+* through ~0 ohm, so bus and selector-switch resistance cause no gain error.
 {amp("bufr", "ref", "rb", "rb")}{amp("bufs", "bs", "sb", "sb")}\
 {res("Rplus", "rb", "plus", CDS_ARM)}{res("Rblack", "plus", "black", CDS_ARM)}\
 {res("Rminus", "sb", "minus", CDS_ARM)}{res("Rdiff", "cds", "minus", CDS_ARM)}\

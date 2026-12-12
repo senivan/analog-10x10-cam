@@ -15,7 +15,13 @@ from camera.circuits.pixel import MODELS, noise_source, pixel, pixel_noise
 from camera.controller.timing import EDGE, START, Timing, gate
 from camera.optics.scenes import current_source
 from camera.sensor.config import Config
-from camera.simulation.backend import concurrency, run_all, simulate
+from camera.simulation.backend import (
+    StatusCallback,
+    _invoke_simulator,
+    concurrency,
+    run_all,
+    simulate,
+)
 
 # Shared readout nodes saved by every reference deck.
 CHAIN = ("br", "bs", "cds", "pga", "filtered", "adc")
@@ -204,7 +210,9 @@ def _sample(data, t):
     return np.interp(t, data["time"], data["adc"])
 
 
-def _segmented(cfg, frames, path, timing, plan, simulator, requested):
+def _segmented(
+    cfg, frames, path, timing, plan, simulator, requested, on_status=None
+):
     """Readout split into time windows, verified against each other.
 
     Pixels interact only through the shared buses and readout chain, and only
@@ -220,7 +228,7 @@ def _segmented(cfg, frames, path, timing, plan, simulator, requested):
     folder = path.with_name(path.stem + ".segments")
     # A standalone netlist of the whole camera, as for monolithic captures.
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(build(cfg, frames, timing))
+    path.write_text(build(cfg, frames, timing), encoding="utf-8")
     # 1/16 of the finer of the configured and a 12-bit LSB, so the voltage
     # guarantee for adc_volts.csv does not loosen at 8 or 10 bits.
     tolerance = cfg.adc_range / 2 ** max(cfg.bits, 12) / 16
@@ -234,6 +242,8 @@ def _segmented(cfg, frames, path, timing, plan, simulator, requested):
     mismatch = [0.0] * len(plan)
     pending = list(range(len(plan)))
     decks = 0
+    if on_status is not None:
+        on_status(f"Segmented readout: {len(plan)} segments planned")
     while pending:
         jobs = [
             (
@@ -242,7 +252,11 @@ def _segmented(cfg, frames, path, timing, plan, simulator, requested):
             )
             for k in pending
         ]
-        for k, result, (_, deck) in zip(pending, run_all(jobs, simulator, requested), jobs):
+        if on_status is not None:
+            on_status(f"Simulating {len(jobs)} segment deck(s)...")
+        for k, result, (_, deck) in zip(
+            pending, run_all(jobs, simulator, requested, on_status=on_status), jobs
+        ):
             check_time(result, stops[k], deck)
             data[k] = result
             a, b = plan[k]
@@ -259,6 +273,10 @@ def _segmented(cfg, frames, path, timing, plan, simulator, requested):
             if mismatch[k] > tolerance:
                 warm[k] = min(a, 2 * warm[k])
                 pending.append(k)
+                if on_status is not None:
+                    on_status(
+                        f"Refining segment {k + 1}/{len(plan)} warm-up to {warm[k]} pixels"
+                    )
 
     # One continuous record: each slot window comes from the deck that owns it.
     # Reset and exposure come from the probe's deck, so its pixel nodes are
@@ -292,7 +310,9 @@ def _segmented(cfg, frames, path, timing, plan, simulator, requested):
         }
         for k, (a, b) in enumerate(plan)
     ]
-    path.with_suffix(".segments.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    path.with_suffix(".segments.json").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+    )
     diagnostics = {
         "solver": "segmented",
         "segments": len(plan),
@@ -310,6 +330,7 @@ def acquire(
     *,
     simulator=simulate,
     workers: int | None = None,
+    on_status: StatusCallback = None,
 ) -> Capture:
     """Simulate one exposure and readout.
 
@@ -317,6 +338,11 @@ def acquire(
     ``simulator`` is called sequentially, one deck at a time.
     """
     start = perf_counter()
+    if on_status is not None:
+        on_status(
+            f"Preparing {cfg.rows}×{cfg.cols} {cfg.model} capture "
+            f"({cfg.channels} bank(s){', partitioned' if cfg.partitioned else ''})"
+        )
     if cfg.model == "components":
         timing = components.timing_for(cfg)
         times, images = optical_arrays(cfg, frames)
@@ -349,10 +375,24 @@ def acquire(
             if not (local and digest in unique):
                 unique[digest] = len(jobs)
                 jobs.append((net, dest))
+            elif on_status is not None:
+                prev_dest = jobs[unique[digest]][1]
+                on_status(
+                    f"Reusing cached solve for bank {group[0] + 1}/{cfg.channels} "
+                    f"(matches {prev_dest.name})"
+                )
             assignment.append((group, unique[digest]))
-        results = run_all(jobs, simulator, workers)
+        if on_status is not None:
+            on_status(
+                f"Simulating {len(jobs)} component deck(s)..."
+                if cfg.partitioned
+                else f"Simulating monolithic component deck ({len(jobs[0][0]):,} bytes)..."
+            )
+        results = run_all(jobs, simulator, workers, on_status=on_status)
         for data, (_, dest) in zip(results, jobs):
             check_time(data, timing.end, dest)
+        if on_status is not None:
+            on_status("Sampling bank ADC apertures and quantizing...")
         for group, index in assignment:
             data, dest = results[index], jobs[index][1]
             local = cfg.partitioned
@@ -378,7 +418,7 @@ def acquire(
                         traces[target] = data[f"xb{label}.{source}"]
         if cfg.partitioned:
             path.with_suffix(".banks.json").write_text(
-                json.dumps(manifest, indent=2) + "\n"
+                json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
             )
         samples = samples.ravel()
         diagnostics = {
@@ -390,12 +430,21 @@ def acquire(
         plan = segments(cfg)
         if len(plan) > 1:
             traces, diagnostics = _segmented(
-                cfg, frames, path, timing, plan, simulator, workers
+                cfg, frames, path, timing, plan, simulator, workers, on_status=on_status
             )
         else:
-            traces = simulator(build(cfg, frames, timing), path)
+            if on_status is not None:
+                on_status("Building reference SPICE netlist...")
+            net = build(cfg, frames, timing)
+            if on_status is not None:
+                on_status(
+                    f"Reference netlist ready ({len(net):,} bytes, {cfg.rows * cfg.cols} pixels)"
+                )
+            traces = _invoke_simulator(simulator, net, path, on_status)
             check_time(traces, timing.end, path)
             diagnostics = {"solver": "monolithic", "decks_solved": 1}
+        if on_status is not None:
+            on_status("Sampling ADC apertures and quantizing...")
         samples = timing.samples
         volts = np.interp(samples, traces["time"], traces["adc"]).reshape(
             cfg.rows, cfg.cols
@@ -403,12 +452,15 @@ def acquire(
     diagnostics["workers"] = concurrency(
         diagnostics["decks_solved"], simulator, workers
     )
+    elapsed = perf_counter() - start
+    if on_status is not None:
+        on_status(f"Capture finished in {elapsed:.2f} s")
     return Capture(
         traces,
         samples,
         volts,
         quantize(volts, cfg.bits, cfg.adc_range),
-        perf_counter() - start,
+        elapsed,
         diagnostics,
     )
 
