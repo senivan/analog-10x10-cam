@@ -6,6 +6,7 @@ import pytest
 from PIL import Image
 
 from camera.adc.ideal import quantize
+from camera.circuits.frontend import COMP_GAIN
 from camera.controller.timing import START, Timing
 from camera.optics.scenes import frames, scene
 from camera.sensor.config import Config
@@ -109,9 +110,13 @@ def test_gain_and_compressor_limits(tmp_path):
     compressed = acquire(
         replace(cfg, compressed=True), seq, tmp_path / "compression.cir"
     )
-    assert 4.9 < linear.volts.item() < cfg.supply
+    # The driver overdrives towards 5 V; the Schottky clamp holds the ADC
+    # input within one forward drop of the 3.3 V reference.
+    assert cfg.adc_range < linear.volts.item() < cfg.adc_range + 0.45
     assert linear.codes.item() == 4095
-    assert 0.4 < compressed.volts.item() < 0.8
+    # Diode knee 0.3-0.7 V above black, scaled by the post-compressor gain.
+    knee = (compressed.volts.item() - cfg.black) / COMP_GAIN
+    assert 0.3 < knee < 0.7 and compressed.volts.item() < cfg.adc_range
 
 
 def test_moving_exposure(tmp_path):

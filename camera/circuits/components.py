@@ -60,12 +60,20 @@ Xgain cds fb vp vn pga TL081
         + f"""
 Rcomp pga knee 10k
 Xdiode knee black 1N4148
-Xknee knee compout vp vn compout TL081
+* x5 non-inverting gain about black restores ADC span after the diode knee.
+Xknee knee kfb vp vn compout TL081
+Rkf compout kfb 400k
+Rkg kfb black 100k
 Rfilter mode filt 10k
 Cfilter filt 0 {cfg.filter_tau/10000}
 Xfilter filt filtered vp vn filtered TL081
 Xdriver filtered driven vp vn driven TL081
-Riso driven adc 47
+* 1 kOhm and BAT54 clamps hold the ADC input within a Schottky drop of
+* ground and the 3.3 V ADC reference while the +/-7.5 V driver overdrives.
+Riso driven adc 1k
+Vadcref adcref 0 {cfg.adc_range}
+Dhigh adc adcref bat54
+Dlow 0 adc bat54
 Cadc adc 0 20p
 Radc adc 0 10meg
 .ends chain

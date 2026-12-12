@@ -27,12 +27,22 @@ AMPS = {
 RESISTOR = 4
 # Resistors with simulated thermal noise, in noise-stream order. Rf is the
 # selected PGA feedback arm; unselected arms sit behind an open switch.
-RESISTORS = ("Rplus", "Rblack", "Rminus", "Rdiff", "Rg", "Rf", "Rcomp", "Rfilter")
+RESISTORS = (
+    "Rplus", "Rblack", "Rminus", "Rdiff", "Rg", "Rf", "Rcomp", "Rfilter", "Rcf", "Rcg",
+)
 # CDS subtractor arms. Unity-gain buffers isolate them from the 100 Ω bus
 # source, so they can be small: Johnson noise sqrt(4kTR) sits ahead of the PGA
 # and is 12.9 nV/√Hz at 10 kΩ, against 128.7 nV/√Hz for the former 1 MΩ arms.
 CDS_ARM = "10k"
 CDS_OHMS = 10e3
+# Gain after the log compressor, referenced to black. The diode limits its
+# output to about 0.5 V above black, 14 % of the ADC range; x5 restores most
+# of the span (full light 2.4 V) with headroom for the colder, higher knee.
+COMP_GAIN = 5
+# ADC input protection: series resistor into Schottky clamps to ground and to
+# the ADC reference, so the overdriven driver cannot exceed it by more than
+# one Schottky drop.
+ADC_SERIES = "1k"
 
 
 def amplifier() -> SubCircuit:
@@ -57,6 +67,8 @@ def resistances(cfg: Config) -> dict[str, float]:
         values["Rf"] = (cfg.gain - 1) * 10000 - 50
     if cfg.compressed:
         values["Rcomp"] = 10e3
+        values["Rcf"] = (COMP_GAIN - 1) * 10e3
+        values["Rcg"] = 10e3
     values["Rfilter"] = 9950
     return values
 
@@ -146,13 +158,18 @@ Xbottom bot black multi select
         net
         + f"""
 .model comp D(Is=1n N=1.5)
+.model clamp D(Is=110n N=1.35 Rs=.3 Cjo=13p Vj=.35 M=.33)
 {res("Rcomp", "pga", "knee", "10k")}Dcomp knee black comp
-{amp("comp", "knee", "compbuf", "compbuf")}Vlin lin 0 {0 if cfg.compressed else 3.3}
+{amp("comp", "knee", "cfb", "compbuf")}{res("Rcf", "compbuf", "cfb", f"{(COMP_GAIN - 1) * 10}k")}\
+{res("Rcg", "cfb", "black", "10k")}Vlin lin 0 {0 if cfg.compressed else 3.3}
 Vlog logsel 0 {3.3 if cfg.compressed else 0}
 Xlin pga mode lin select
 Xlog compbuf mode logsel select
 {res("Rfilter", "mode", "filt", 9950)}Cfilter filt 0 {cfg.filter_tau/10000}
-{amp("filter", "filt", "filtered", "filtered")}{amp("driver", "filtered", "driven", "driven")}Riso driven adc 47
+{amp("filter", "filt", "filtered", "filtered")}{amp("driver", "filtered", "driven", "driven")}Riso driven adc {ADC_SERIES}
+Vclamp vclamp 0 {cfg.adc_range}
+Dhigh adc vclamp clamp
+Dlow 0 adc clamp
 Cadc adc 0 20p
 Radc adc 0 10meg
 """

@@ -93,10 +93,14 @@ def test_gain_and_saturation(tmp_path):
     )
     r = acquire(cfg, frames("uniform", cfg), tmp_path / "clip.cir")
     assert r.codes.item() == 4095
+    # BAT54 clamp: the +/-7.5 V driver cannot push the ADC input far past 3.3 V.
+    assert cfg.adc_range < r.volts.item() < cfg.adc_range + 0.45
     curved = acquire(
         replace(cfg, compressed=True), frames("uniform", cfg), tmp_path / "diode.cir"
     )
-    assert 0.5 < curved.volts.item() < 0.9
+    # 1N4148 knee 0.4-0.8 V above black, times the x5 post-compressor gain.
+    knee = (curved.volts.item() - cfg.black) / 5
+    assert 0.4 < knee < 0.8 and curved.volts.item() < cfg.adc_range
 
 
 def test_deck_and_model_boundaries():

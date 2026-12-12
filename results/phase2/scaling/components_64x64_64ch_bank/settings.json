@@ -22,9 +22,12 @@
   "tolerance": 0.0,
   "seed": 10,
   "temperature": 27.0,
+  "noise": false,
   "model": "components",
   "channels": 64,
   "partitioned": true,
   "probe_row": 0,
-  "probe_col": 0
+  "probe_col": 0,
+  "solver": "auto",
+  "segment": 0
 }

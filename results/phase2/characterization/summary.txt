@@ -1,10 +1,10 @@
-100 pF, 10 ms full light gives 1.96432 V at the ADC. At 1 s it gives 3.20081 V.
-Full light, diode mode gives 0.6821, 0.6244, 0.5834 V at 0, 27, 50 °C.
-At τ=2 μs the bright-to-dark ADC residual goes from 737.41 mV at a 2 μs slot to -0.028 mV at 40 μs.
+100 pF, 10 ms full light gives 1.96465 V at the ADC. At 1 s it gives 3.20103 V.
+Full light, diode mode gives 2.9539, 2.6628, 2.4486 V at 0, 27, 50 °C.
+At τ=2 μs the bright-to-dark ADC residual goes from 750.03 mV at a 2 μs slot to -0.027 mV at 40 μs.
 Gain 16 measures 15.9632 V/V with 388.3 kHz bandwidth. Filter and driver cutoff is 77.5 kHz.
-A 100 mV reset sweep changes the bypass output by 99.569 mV and CDS output by 0.0119 mV.
-At 10 ms and 8×, the bright column reaches 5.8927 V and converts to code 4095.
-8-bit midpoint reconstruction RMS error on the 32 samples is 3.7186 mV.
-10-bit midpoint reconstruction RMS error on the 32 samples is 0.9789 mV.
-12-bit midpoint reconstruction RMS error on the 32 samples is 0.2144 mV.
-Maximum post-shutter inversion effect is 1.103 μV.
+A 100 mV reset sweep changes the bypass output by 99.592 mV and CDS output by 0.0116 mV.
+At 10 ms and 8×, the bright column reaches 3.6393 V and converts to code 4095.
+8-bit midpoint reconstruction RMS error on the 32 samples is 3.7064 mV.
+10-bit midpoint reconstruction RMS error on the 32 samples is 0.9560 mV.
+12-bit midpoint reconstruction RMS error on the 32 samples is 0.2489 mV.
+Maximum post-shutter inversion effect is 0.539 μV.

@@ -389,7 +389,7 @@ if estimate is not None:
 else:
     panel.caption(
         "Runtime reference (14-core M3 Max): reference 10×10 ≈ 0.2 s, 32×32 ≈ 1 s "
-        "segmented. Components 10×10 ≈ 2 min in one bank, ≈ 2 s with ten "
+        "segmented. Components 10×10 ≈ 3 min in one bank, ≈ 3 s with ten "
         "simulated-separately banks."
     )
 

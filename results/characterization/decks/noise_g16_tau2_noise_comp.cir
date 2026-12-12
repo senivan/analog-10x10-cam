@@ -26,7 +26,7 @@ Vbypass bg 0 0
 Xref br ref cg select
 Xnom nominal ref bg select
 * Unity buffers: the selected reference and the signal bus drive the arms
-* through ~0 Ω, so bus and selector-switch resistance cause no gain error.
+* through ~0 ohm, so bus and selector-switch resistance cause no gain error.
 Xbufr ref rb rb amp
 Xbufs bs sb sb amp
 Rplus rb plus 10k
@@ -55,10 +55,13 @@ Rf16 pga tap16 149950
 Xf16 tap16 fb g16 select
 
 .model comp D(Is=1n N=1.5)
+.model clamp D(Is=110n N=1.35 Rs=.3 Cjo=13p Vj=.35 M=.33)
 Rcomp pga knee 10k
 Dcomp knee black comp
 Vncomp encomp knee DC 0 AC 1
-Xcomp encomp compbuf compbuf amp
+Xcomp encomp cfb compbuf amp
+Rcf compbuf cfb 40k
+Rcg cfb black 10k
 Vlin lin 0 3.3
 Vlog logsel 0 0
 Xlin pga mode lin select
@@ -67,7 +70,10 @@ Rfilter mode filt 9950
 Cfilter filt 0 1.9999999999999998e-10
 Xfilter filt filtered filtered amp
 Xdriver filtered driven driven amp
-Riso driven adc 47
+Riso driven adc 1k
+Vclamp vclamp 0 3.3
+Dhigh adc vclamp clamp
+Dlow 0 adc clamp
 Cadc adc 0 20p
 Radc adc 0 10meg
 
