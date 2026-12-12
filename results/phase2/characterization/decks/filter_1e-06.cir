@@ -59,6 +59,11 @@ Cpackage g 0 .6p
 .model s5971 D(is={idark+1e-18} n=1.2 cjo=11.73p vj=.7 m=.5 rs=5 tnom=25)
 Dpin an ca s5971
 .ends pin
+
+* Nexperia BAT54 Schottky, local fit to the datasheet maximum forward
+* voltages (240 mV at 0.1 mA, 320 mV at 1 mA, 400 mV at 10 mA) and about
+* 10 pF at 1 V reverse. Saturation current 0.11 uA, inside the 2 uA leakage limit.
+.model bat54 D(is=110n n=1.35 rs=.3 cjo=13p vj=.35 m=.33 bv=30 ibv=10u tnom=25)
 * -*- spice -*-
 * http://www.nxp.com/documents/spice_model/1N4148.prm
 *
@@ -137,12 +142,20 @@ Xgain16 tap16 fb 0 pass
 
 Rcomp pga knee 10k
 Xdiode knee black 1N4148
-Xknee knee compout vp vn compout TL081
+* x5 non-inverting gain about black restores ADC span after the diode knee.
+Xknee knee kfb vp vn compout TL081
+Rkf compout kfb 400k
+Rkg kfb black 100k
 Rfilter mode filt 10k
 Cfilter filt 0 9.999999999999999e-11
 Xfilter filt filtered vp vn filtered TL081
 Xdriver filtered driven vp vn driven TL081
-Riso driven adc 47
+* 1 kOhm and BAT54 clamps hold the ADC input within a Schottky drop of
+* ground and the 3.3 V ADC reference while the +/-7.5 V driver overdrives.
+Riso driven adc 1k
+Vadcref adcref 0 3.3
+Dhigh adc adcref bat54
+Dlow 0 adc bat54
 Cadc adc 0 20p
 Radc adc 0 10meg
 .ends chain

@@ -14,8 +14,8 @@ each hold       1 nF ∥ 1 TΩ to ground
 hr and hs  → paired row-pass MOSFETs → two distributed column buses
             → paired column-pass MOSFETs → bank reset and signal buses
             → two TL081 followers → differential CDS with black reference
-            → switched TL081 PGA → linear or 1N4148 shunt + TL081 buffer
-            → 10 kΩ / 200 pF active filter → TL081 driver → 47 Ω → ADC
+            → switched TL081 PGA → linear or 1N4148 shunt + TL081 ×5 amplifier
+            → 10 kΩ / 200 pF active filter → TL081 driver → 1 kΩ + BAT54 clamps → ADC
 ```
 
 Each bank has three 10 kΩ divider wipers buffered by TL081s for nominal reset, actual reset and black. The 5 V supply sets their adjustment range. An external stimulus may offset actual reset for a CDS experiment. A 100 Ω series output resistor isolates each reference follower. Directly coupling the reset follower to a whole column of integration capacitors caused a timestep collapse during the first reference gate transition in an early 64-row bench. The resistor retains the shared reference impedance and allowed the standard sparse solver to finish. Use of ±7.5 V analog supplies keeps the normal 0–3.3 V signal in the TL081 input and output range. The ideal ADC still accepts analog overdrive and clips its output code. Physical ADC protection and regulator design are outside the circuit.
@@ -24,7 +24,7 @@ The integration capacitance still dominates the nominal S5971 junction capacitan
 
 All three exposure gates have a separate 33 Ω driver in each bank, fed by the same external 0/9 V clock timing. The nine-volt gate swing gives headroom for single N-channel switches passing a 3 V reset. A physical controller would require level translation. Real gate load and finite rise/fall times appear at the downstream gates. Reset opens at 20 μs. The reset memory tracks from 1 to 25 μs and therefore captures reset-release pedestal. The signal gate tracks during the last 8 μs of the configured exposure. Images use the difference between these two apertures. During readout each row select and each column select starts min(1 μs, slot/20) plus a 0.1 μs break-before-make gap after its slot begins. In that interval the column and bus precharge gates are on. Aperture skew due to unequal capacitive loads can occur in unequal-width banks.
 
-The pixel follower supplies acquisition current into the storage capacitors. On readout, the selected capacitor connects directly to its column, then to its bank bus. Switching is destructive at the analog-memory level. Before each row select, two pass gates per column connect both column lines to the buffered nominal reset level. Before each column select, two gates per bank do the same for the two buses. Each read therefore shares charge with wiring at a fixed voltage instead of with the previous pixel's level. Without precharge, a dark pixel after a bright one read 16.6 mV high at a 40 μs slot, and the first row of a flat field read low. What remains is a uniform attenuation C<sub>hold</sub>/(C<sub>hold</sub> + C<sub>wiring</sub>), about 1–3 % depending on rows and bank width, which full-scale calibration absorbs. The column has 0.1 Ω between adjacent row taps and 1 pF per tap, in addition to the junction capacitance of every off switch. Each final bus has 5 pF plus 1 pF per bank column and a 1 GΩ return to reset. These interconnect values are layout assumptions. Finite input resistance and bias of the bank follower remain present. The PGA uses 100 kΩ base resistance so the several-hundred-ohm analog switch contributes a small but measurable gain error. The filter's switch resistance also shifts its cutoff. There are no behavioral gain, subtraction or log expressions in the external circuit.
+The pixel follower supplies acquisition current into the storage capacitors. On readout, the selected capacitor connects directly to its column, then to its bank bus. Switching is destructive at the analog-memory level. Before each row select, two pass gates per column connect both column lines to the buffered nominal reset level. Before each column select, two gates per bank do the same for the two buses. Each read therefore shares charge with wiring at a fixed voltage instead of with the previous pixel's level. Without precharge, a dark pixel after a bright one read 16.6 mV high at a 40 μs slot, and the first row of a flat field read low. What remains is a uniform attenuation C<sub>hold</sub>/(C<sub>hold</sub> + C<sub>wiring</sub>), about 1–3 % depending on rows and bank width, which full-scale calibration absorbs. The column has 0.1 Ω between adjacent row taps and 1 pF per tap, in addition to the junction capacitance of every off switch. Each final bus has 5 pF plus 1 pF per bank column and a 1 GΩ return to reset. These interconnect values are layout assumptions. Finite input resistance and bias of the bank follower remain present. The PGA uses 100 kΩ base resistance so the several-hundred-ohm analog switch contributes a small but measurable gain error. The filter's switch resistance also shifts its cutoff. There are no behavioral gain, subtraction or log expressions in the external circuit. The compressor TL081 is a ×5 non-inverting stage referenced to black, because the 1N4148 knee alone spans only about 0.5 V of the 3.3 V ADC range. The ±7.5 V driver can swing far beyond the ADC input, so a 1 kΩ series resistor and two BAT54 Schottky diodes to ground and to a 3.3 V ADC reference clamp it within about 0.35 V of the rails.
 
 ## Addressing and circuit partitions
 
@@ -41,15 +41,17 @@ Let P = R × C. The following counts describe the simulated topology, before con
 | Item | Count |
 |---|---:|
 | Hamamatsu S5971 | P |
-| TI TL081CP | P + 10K (three references, two read buffers, CDS, PGA, compressor buffer, filter and driver per bank) |
+| TI TL081CP | P + 10K (three references, two read buffers, CDS, PGA, compressor amplifier, filter and driver per bank) |
 | ALD1106 pass channels | 5P + 4C + 12K (reset, two track and two row gates per pixel, two column and two precharge gates per column, ten static selections and two bus precharge gates per bank) |
 | ALD1106PBL quad packages | at least ceil((5P + 4C + 12K)/4), subject to routing and package placement |
 | NXP 1N4148 | K |
+| Nexperia BAT54 Schottky (ADC input clamp) | 2K |
 | Integration capacitors / storage capacitors | P / 2P |
 | Pixel follower isolation resistors | P |
 | Adjustable divider references | 3K |
 | Control drive resistances | (R + 5)K + C |
-| Filter capacitors / ADC isolation resistors | K / K |
+| Filter capacitors / ADC series resistors | K / K |
+| Compressor gain resistors (400 kΩ, 100 kΩ) | 2K |
 
 The shunt resistances, bus capacitances and distributed wire resistances model dielectric, switch, input and layout parasitics. The active-device count and amplifier power make a discrete 64×64 assembly a substantial hardware design. The SPICE demonstration establishes electrical simulation feasibility.
 

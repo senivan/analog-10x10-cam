@@ -11,3 +11,8 @@ Cpackage g 0 .6p
 .model s5971 D(is={idark+1e-18} n=1.2 cjo=11.73p vj=.7 m=.5 rs=5 tnom=25)
 Dpin an ca s5971
 .ends pin
+
+* Nexperia BAT54 Schottky, local fit to the datasheet maximum forward
+* voltages (240 mV at 0.1 mA, 320 mV at 1 mA, 400 mV at 10 mA) and about
+* 10 pF at 1 V reverse. Saturation current 0.11 uA, inside the 2 uA leakage limit.
+.model bat54 D(is=110n n=1.35 rs=.3 cjo=13p vj=.35 m=.33 bv=30 ibv=10u tnom=25)

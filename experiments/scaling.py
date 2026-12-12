@@ -204,7 +204,10 @@ def report(root):
             row["sensor_nodes"] = row["nodes"]
             row["sensor_elements"] = row["elements"]
     with (root / "scaling.csv").open("w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=rows[0])
+        # Benchmarks recorded by different versions carry different config
+        # fields; keep every column and leave missing values empty.
+        fields = list(dict.fromkeys(key for row in rows for key in row))
+        w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
         w.writerows(rows)
     fig, axes = plt.subplots(1, 3, figsize=(12, 4), layout="constrained")

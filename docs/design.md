@@ -18,11 +18,11 @@ incident W × A/W → independent SPICE photocurrent per pixel
                                   ↓
                            switched PGA
                                   ↓
-                     linear / diode compressor
+            linear / diode compressor with ×5 gain
                                   ↓
                        RC + active follower
                                   ↓
-                    driver + 47 Ω + ADC load
+         driver + 1 kΩ + Schottky clamps + ADC load
                                   ↓
                    sample adc → quantize → reshape
 ```
@@ -102,21 +102,21 @@ Buffered references are ideal voltage sources in this design. The CDS test adds 
 The PGA implements Vpga ≈ Vblack + G(Vcds − Vblack). A 10 kΩ effective bottom arm sets the scale. Active feedback arms total (G−1)×10 kΩ including the selected switch's 50 Ω. Unity mode closes direct feedback and opens the bottom arm. The op-amp macromodel uses a 2.513 mS transconductor into 39.79 MΩ in parallel with 100 pF, then a buffered 10 Ω output. This gives about 100,000 DC gain and 4 MHz gain-bandwidth product. The ±400 μA internal current limit gives 4 V/μs slew. A 20 μV input offset and soft clamps near 20 mV and Vdd−20 mV allow offset, saturation and recovery to appear in transients. With a 5 V analog supply and 3.3 V ADC reference the driver can overrange the ideal ADC. Real hardware needs a compatible input rating or protection circuit.
 
 ```text
-pga ───────────────────────── linear switch ─┐
-pga ─ 10 kΩ ─ knee ─ follower ─ diode-mode sw ┤
-              └── diode anode → black cathode │
-                        selected mode ────────┘
+pga ─────────────────────────────── linear switch ─┐
+pga ─ 10 kΩ ─ knee ─ ×5 amp (40k/10k to black) ─ diode-mode sw ┤
+              └── diode anode → black cathode       │
+                        selected mode ──────────────┘
                             ↓
-                         9.95 kΩ ─ filt ─ active follower ─ driver ─ 47 Ω ─ adc
-                                    │                                     │
+                         9.95 kΩ ─ filt ─ active follower ─ driver ─ 1 kΩ ─ adc ─┬─ Schottky to 3.3 V
+                                    │                                     │      └─ Schottky to GND
                                   200 pF                              20 pF ∥ 10 MΩ
                                     │                                     │
                                    GND                                   GND
 ```
 
-In compression mode the diode shunts the knee to black. With u = Vpga−Vblack and v = Vknee−Vblack, (u−v)/R = Is[exp(v/(nVT))−1]. The 10 kΩ resistor limits current below 0.5 mA across the 5 V supply. The assumed 1 nA saturation current and n = 1.5 put the bend within the 0–2 V nominal signal swing. At low input the transfer is nearly linear. At larger current the rise becomes approximately logarithmic. Compression after the PGA cannot recover information lost to upstream clipping.
+In compression mode the diode shunts the knee to black. With u = Vpga−Vblack and v = Vknee−Vblack, (u−v)/R = Is[exp(v/(nVT))−1]. The 10 kΩ resistor limits current below 0.5 mA across the 5 V supply. The assumed 1 nA saturation current and n = 1.5 put the bend within the 0–2 V nominal signal swing. At low input the transfer is nearly linear. At larger current the rise becomes approximately logarithmic. Compression after the PGA cannot recover information lost to upstream clipping. The diode holds the knee to about 0.5–0.7 V above black, only about 15 % of the 3.3 V ADC range, so the compressor amplifier is a non-inverting ×5 stage referenced to black (40 kΩ feedback, 10 kΩ to black). Full light then reaches about 2.4 V instead of 0.56 V, and the coldest, highest knee still stays below 3.3 V. The same amplifier was previously a unity follower, so the stage adds only two resistors.
 
-Filter input resistance including the mode switch is 10 kΩ. A 200 pF capacitor gives τ = 2 μs and fc ≈ 79.6 kHz. The follower isolates the pole, and the final driver and 47 Ω isolation resistor drive 20 pF plus a 10 MΩ input. At the default 25 kpixel/s the sample arrives after 18 filter time constants. The model includes driver bandwidth and static ADC loading. Switched-capacitor ADC kickback, comparator errors, DNL and INL would require more detailed models.
+Filter input resistance including the mode switch is 10 kΩ. A 200 pF capacitor gives τ = 2 μs and fc ≈ 79.6 kHz. The follower isolates the pole, and the final driver drives 20 pF plus a 10 MΩ input through a 1 kΩ series resistor. Two Schottky diodes clamp the ADC input to ground and to the 3.3 V ADC reference. The driver runs from 5 V and can exceed the ADC range at high gain, up to 4.98 V at 8×. The clamp holds the ADC input within one Schottky drop of the reference, about 3.6 V, and the 1 kΩ limits the clamp current to about 1.4 mA. Inside the range both diodes are reverse biased. Their leakage currents flow in opposite directions and nearly cancel, so the clamp does not shift in-range samples. The 1 kΩ and 20 pF add a 20 ns pole, negligible against the 2 μs filter. At the default 25 kpixel/s the sample arrives after 18 filter time constants. The model includes driver bandwidth and static ADC loading. Switched-capacitor ADC kickback, comparator errors, DNL and INL would require more detailed models.
 
 ## Simulation and reconstruction
 
