@@ -14,6 +14,7 @@ Locating ngspice, in order of precedence:
 * Otherwise the programs on ``PATH`` and the platform's library search.
 """
 
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 import ctypes.util
 import logging
@@ -25,9 +26,12 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from threading import Lock
+from time import perf_counter
 
 import numpy as np
 from PySpice.Spice.NgSpice.Shared import NgSpiceShared, NgSpiceCommandError
+
+StatusCallback = Callable[[str], None] | None
 
 _lock = Lock()
 _library_configured = False
@@ -97,17 +101,76 @@ def informational(stderr: str) -> bool:
     )
 
 
-def _batch(path: Path) -> dict[str, np.ndarray]:
+class _NgspiceProgress:
+    """Throttle raw ngspice output into readable status updates."""
+
+    _KEYWORDS = (
+        "gmin stepping",
+        "initial transient",
+        "doing analysis",
+        "no. of data rows",
+        "direct linear solver",
+        "error",
+        "warning",
+        "aborted",
+    )
+
+    def __init__(
+        self, on_status: StatusCallback, mode: str, min_interval: float = 0.35
+    ):
+        self._on_status = on_status
+        self._mode = mode
+        self._min_interval = min_interval
+        self._last_emit = 0.0
+        self._last_text = ""
+        self._seen_reference = False
+
+    def important(self, text: str) -> bool:
+        lower = text.lower()
+        if any(word in lower for word in self._KEYWORDS):
+            return True
+        if not self._seen_reference and "reference value" in lower:
+            self._seen_reference = True
+            return True
+        return False
+
+    def handle(self, raw_line: str) -> None:
+        if self._on_status is None:
+            return
+        text = raw_line.strip()
+        for prefix in ("stdout", "stderr"):
+            if text == prefix or text.startswith(prefix + " "):
+                text = text[len(prefix) :].strip()
+                break
+        if not text or text == self._last_text:
+            return
+        now = perf_counter()
+        if self.important(text) or now - self._last_emit >= self._min_interval:
+            self._last_emit = now
+            self._last_text = text
+            self._on_status(f"ngspice ({self._mode}): {text}")
+
+
+def _batch(path: Path, on_status: StatusCallback = None) -> dict[str, np.ndarray]:
     with TemporaryDirectory() as directory:
         raw = Path(directory) / "plot.raw"
-        run = subprocess.run(
+        proc = subprocess.Popen(
             [executable(), "-n", "-b", "-r", str(raw), str(path.resolve())],
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
             text=True,
             errors="replace",
+            bufsize=1,
         )
-        if run.returncode or not raw.exists():
-            raise RuntimeError(f"{path}: {run.stdout}\n{run.stderr}")
+        progress = _NgspiceProgress(on_status, "batch")
+        output_lines: list[str] = []
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            output_lines.append(line)
+            progress.handle(line)
+        proc.wait()
+        if proc.returncode or not raw.exists():
+            raise RuntimeError(f"{path}: {''.join(output_lines)}")
         return read_raw(raw)
 
 
@@ -148,15 +211,32 @@ def read_raw(raw: Path) -> dict[str, np.ndarray]:
     return dict(zip(names, values.reshape(points, n).T, strict=True))
 
 
-def simulate(deck: str, path: Path) -> dict[str, np.ndarray]:
+def simulate(
+    deck: str, path: Path, *, on_status: StatusCallback = None
+) -> dict[str, np.ndarray]:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(deck)
+    path.write_text(deck, encoding="utf-8")
+    if on_status is not None:
+        on_status(f"Writing deck {path.name} ({len(deck):,} bytes)")
     with _lock:
         try:
             _configure_library()
+            if on_status is not None:
+                on_status(f"Loading {path.name} into ngspice (shared)")
             engine = NgSpiceShared.new_instance()
+            orig_send_char = engine.send_char
+            progress = _NgspiceProgress(on_status, "shared")
+            if on_status is not None:
+
+                def _forward_char(message, ngspice_id):
+                    progress.handle(message)
+                    return orig_send_char(message, ngspice_id)
+
+                engine.send_char = _forward_char
             engine.load_circuit(deck)
             try:
+                if on_status is not None:
+                    on_status(f"Running ngspice simulation for {path.name} (shared)")
                 try:
                     engine.run()
                 except NgSpiceCommandError:
@@ -166,19 +246,26 @@ def simulate(deck: str, path: Path) -> dict[str, np.ndarray]:
                         or "No. of Data Rows" not in engine.stdout
                     ):
                         raise
+                if on_status is not None:
+                    on_status(f"Extracting waveforms from {path.name}")
                 plot = engine.plot(None, engine.last_plot)
                 data = {
                     name: np.asarray(vec.to_waveform()).copy()
                     for name, vec in plot.items()
                 }
             finally:
+                engine.send_char = orig_send_char
                 engine.destroy()
                 engine.remove_circuit()
         except (OSError, NgSpiceCommandError) as error:
             logging.getLogger(__name__).warning(
                 "Retrying %s in ngspice batch mode (%s)", path, error
             )
-            data = _batch(path)
+            if on_status is not None:
+                on_status(
+                    f"Shared ngspice unavailable ({type(error).__name__}); retrying {path.name} in batch mode"
+                )
+            data = _batch(path, on_status=on_status)
     return _checked(data, path)
 
 
@@ -188,11 +275,15 @@ def _checked(data, path):
     return data
 
 
-def simulate_batch(deck: str, path: Path) -> dict[str, np.ndarray]:
+def simulate_batch(
+    deck: str, path: Path, *, on_status: StatusCallback = None
+) -> dict[str, np.ndarray]:
     """Run one deck in its own ngspice process. Safe to call from threads."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(deck)
-    return _checked(_batch(path), path)
+    path.write_text(deck, encoding="utf-8")
+    if on_status is not None:
+        on_status(f"Running {path.name} in batch ngspice ({len(deck):,} bytes)")
+    return _checked(_batch(path, on_status=on_status), path)
 
 
 def workers(requested: int | None = None) -> int:
@@ -207,11 +298,46 @@ def concurrency(jobs: int, simulator=simulate, requested: int | None = None) -> 
     return max(1, min(jobs, workers(requested)))
 
 
-def run_all(jobs, simulator=simulate, requested: int | None = None):
+def _invoke_simulator(simulator, deck: str, path: Path, on_status: StatusCallback):
+    if on_status is None:
+        return simulator(deck, path)
+    import inspect
+
+    params = inspect.signature(simulator).parameters
+    accepts_status = "on_status" in params or any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+    )
+    if accepts_status:
+        return simulator(deck, path, on_status=on_status)
+    return simulator(deck, path)
+
+
+def run_all(
+    jobs,
+    simulator=simulate,
+    requested: int | None = None,
+    *,
+    on_status: StatusCallback = None,
+):
     """Simulate (deck, path) jobs and return their data in order."""
     jobs = list(jobs)
     count = concurrency(len(jobs), simulator, requested)
     if count == 1:
-        return [simulator(deck, path) for deck, path in jobs]
+        return [
+            _invoke_simulator(simulator, deck, path, on_status) for deck, path in jobs
+        ]
+    safe_status = None
+    if on_status is not None:
+        emit_lock = Lock()
+
+        def safe_status(msg: str) -> None:
+            with emit_lock:
+                on_status(msg)
+
     with ThreadPoolExecutor(count) as pool:
-        return list(pool.map(lambda job: simulate_batch(*job), jobs))
+        return list(
+            pool.map(
+                lambda job: simulate_batch(*job, on_status=safe_status),
+                jobs,
+            )
+        )

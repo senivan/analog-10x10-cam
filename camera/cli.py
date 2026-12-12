@@ -14,10 +14,13 @@ from camera.simulation.acquire import Capture, acquire
 
 
 def save_capture(out: Path, cfg: Config, capture: Capture) -> None:
-    (out / "settings.json").write_text(json.dumps(asdict(cfg), indent=2) + "\n")
+    (out / "settings.json").write_text(
+        json.dumps(asdict(cfg), indent=2) + "\n", encoding="utf-8"
+    )
     (out / "solve.json").write_text(
         json.dumps({"seconds": capture.seconds, **capture.diagnostics}, indent=2)
-        + "\n"
+        + "\n",
+        encoding="utf-8",
     )
     np.savetxt(out / "codes.csv", capture.codes, fmt="%d", delimiter=",")
     np.savetxt(out / "adc_volts.csv", capture.volts, delimiter=",")
