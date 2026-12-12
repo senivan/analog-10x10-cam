@@ -68,7 +68,7 @@ def run(directory: Path):
         input_pA=abs(dc["vi#branch"].item()) * 1e12,
         follower_error_mV=(dc["out"].item() - 2) * 1000,
     )
-    with (directory / "components.csv").open("w") as stream:
+    with (directory / "components.csv").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
         writer.writerow(metrics)
         writer.writerow(metrics.values())

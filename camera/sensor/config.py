@@ -27,6 +27,9 @@ class Config:
     tolerance: float = 0.0
     seed: int = 10
     temperature: float = 27.0
+    # Reference circuit only: photodiode shot noise, kTC reset noise and
+    # amplifier input noise, drawn from seed. Off leaves decks unchanged.
+    noise: bool = False
 
     model: str = "reference"
     channels: int = 1
@@ -34,9 +37,28 @@ class Config:
     probe_row: int = 0
     probe_col: int = 0
 
+    # Numerical execution only; the simulated circuit is unchanged.
+    # auto: time-segmented readout for larger reference arrays, else one deck.
+    solver: str = "auto"
+    # Pixels per readout segment. Zero selects a size from the array and slot.
+    segment: int = 0
+
     def __post_init__(self):
         if self.model not in ("reference", "components"):
             raise ValueError("model must be reference or components")
+        if self.solver not in ("auto", "monolithic", "segmented"):
+            raise ValueError("solver must be auto, monolithic or segmented")
+        if self.solver == "segmented" and self.model != "reference":
+            raise ValueError(
+                "Segmented readout is exact only for the reference circuit; "
+                "use physical banks (--channels, --partitioned) for components"
+            )
+        if type(self.segment) is not int or self.segment < 0:
+            raise ValueError("segment must be a nonnegative integer")
+        if type(self.noise) is not bool:
+            raise ValueError("noise must be true or false")
+        if self.noise and self.model != "reference":
+            raise ValueError("Noise sources are modelled only in the reference circuit")
         real = self.model == "components"
         if self.dark is None:
             object.__setattr__(self, "dark", 70e-12 if real else 2e-12)

@@ -199,7 +199,10 @@ def deck(cfg, levels, times, banks, *, local=False, factors=None):
     text += [
         ".save " + " ".join(f"v({n})" for n in saved),
         f".temp {cfg.temperature}",
-        ".options method=gear gmin=1e-15 reltol=2e-5 vntol=1e-7 abstol=1e-14",
+        # abstol <= 2e-14 stalls the Windows ngspice 47 build at the select
+        # falling edge of a saturated gain-8 frame (timestep too small).
+        # 0.1 pA stays below the smallest modelled leakage (10 pA).
+        ".options method=gear gmin=1e-15 reltol=2e-5 vntol=1e-7 abstol=1e-13",
         f".tran {cfg.slot/10} {timing.end} 0 {max(cfg.exposure/30,cfg.slot/10)}",
         ".end",
     ]

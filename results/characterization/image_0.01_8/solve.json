@@ -1,0 +1,9 @@
+{
+  "seconds": 0.18738366710022092,
+  "solver": "segmented",
+  "segments": 7,
+  "decks_solved": 7,
+  "max_overlap_error_V": 3.0406323237031074e-07,
+  "tolerance_V": 5.035400390625e-05,
+  "workers": 7
+}

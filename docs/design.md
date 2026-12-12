@@ -82,17 +82,22 @@ The control levels are 0 and 3.3 V with 20 ns edges and switch hysteresis around
 ## Difference, gain, compression and drive
 
 ```text
-selected br or nominal reset ─ 1 MΩ ─┬─ (+) A1
-black reference ────────────── 1 MΩ ─┘
-bs ─────────────────────────── 1 MΩ ─┬─ (−) A1 ─── cds
-cds ────────────────────────── 1 MΩ ─┘
+selected br or nominal reset ─ B1 ─ 10 kΩ ─┬─ (+) A1
+black reference ──────────────────── 10 kΩ ─┘
+bs ─────────────────────────── B2 ─ 10 kΩ ─┬─ (−) A1 ─── cds
+cds ─────────────────────────────── 10 kΩ ─┘
+B1, B2: unity-gain buffers
 
 cds ─ (+) A2 ─ pga ─ selected Rf + switch ─┐
       (−) A2 ───────────────────────────────┤
 black ─ bottom switch + 9.95 kΩ ────────────┘
 ```
 
-A matched four-resistor subtractor establishes Vcds ≈ Vblack + Vreset,held − Vsignal,held. Bypass selects the fixed nominal reset voltage and preserves positive scene polarity. The 1 MΩ arms limit loading by the 100 Ω bus source resistance. Buffered references are ideal voltage sources in this design. The CDS test adds a controlled offset to the actual reset supply shared by both measurements. This tests rejection of a correlated frame offset. Photon arrival statistics, kTC reset-opening noise, Johnson noise, amplifier noise and switch injection are absent from the transient model. The reported ADC error and deterministic offset rejection are distinct from temporal noise or SNR.
+A matched four-resistor subtractor establishes Vcds ≈ Vblack + Vreset,held − Vsignal,held. Bypass selects the fixed nominal reset voltage and preserves positive scene polarity. Unity-gain buffers B1, after the CDS/bypass selector, and B2, on the signal bus, drive the arms. Neither the 100 Ω bus source nor the 50 Ω selector switch therefore loads the held voltages or unbalances the subtractor. Without them, a 10 kΩ arm would give a 0.25 % gain error through the selector's 50 Ω alone.
+
+The arms were 1 MΩ, unbuffered, in earlier versions. Their Johnson noise, 129 nV/√Hz each, sits ahead of the PGA and was the largest noise source: 1.26 mV RMS at the ADC at 16× gain. At 10 kΩ it is 12.9 nV/√Hz, ten times lower. The buffers add their own input noise, modelled as 18 nV/√Hz each like every amplifier. In this model both buffers share the macromodel's 20 μV offset, which the subtraction cancels. Real buffers differ by up to a few millivolts, a fixed black-level offset to calibrate. [Noise measurements](measurements.md#noise-and-the-anti-noise-filter)
+
+Buffered references are ideal voltage sources in this design. The CDS test adds a controlled offset to the actual reset supply shared by both measurements. This tests rejection of a correlated frame offset. By default the transient model has no noise, so the reported ADC error and deterministic offset rejection are distinct from temporal noise or SNR. `--noise` adds photodiode shot noise, kTC reset noise, amplifier input noise and the Johnson noise of the signal-path resistors. Switch charge-injection noise is not modelled.
 
 The PGA implements Vpga ≈ Vblack + G(Vcds − Vblack). A 10 kΩ effective bottom arm sets the scale. Active feedback arms total (G−1)×10 kΩ including the selected switch's 50 Ω. Unity mode closes direct feedback and opens the bottom arm. The op-amp macromodel uses a 2.513 mS transconductor into 39.79 MΩ in parallel with 100 pF, then a buffered 10 Ω output. This gives about 100,000 DC gain and 4 MHz gain-bandwidth product. The ±400 μA internal current limit gives 4 V/μs slew. A 20 μV input offset and soft clamps near 20 mV and Vdd−20 mV allow offset, saturation and recovery to appear in transients. With a 5 V analog supply and 3.3 V ADC reference the driver can overrange the ideal ADC. Real hardware needs a compatible input rating or protection circuit.
 
@@ -115,7 +120,9 @@ Filter input resistance including the mode switch is 10 kΩ. A 200 pF capacitor 
 
 ## Simulation and reconstruction
 
-Each pixel is a PySpice subcircuit instance, with independent optical current and a common exposure timeline. The simulator starts from the DC solution and takes adaptive Gear transient steps. PWL transitions supply breakpoints around the sampling windows. Resistive DC paths keep the isolated nodes defined. The selected pixel's internal voltages and shared readout nodes are saved. Pixel zero is selected by default. Every other pixel remains electrically present. Static front-end switches use voltage-controlled conductance with the same on/off resistance in DC, AC and transient analyses. Dynamic pixel switches use the ngspice SW model. [ngspice manual](https://ngspice.sourceforge.io/docs.html)
+Each pixel is a PySpice subcircuit instance, with independent optical current and a common exposure timeline. The simulator starts from the DC solution and takes adaptive Gear transient steps. PWL transitions supply breakpoints around the sampling windows.
+
+The readout chain may not settle within a slot, that is when the slot is shorter than 12 τ of its slowest pole (the filter, or the PGA at high gain). In that case an unloaded clock adds a breakpoint every slot/20 over the readout. Without it the adaptive step under-resolves the carry-over between pixels: at a 40 μs slot with τ = 5 μs every pixel erred by up to 1.16 mV, and at a 4 μs slot by up to 4.1 mV, against a 10 ns-step reference. With it the errors are 6 μV and about 0.2 mV, for about 1.8 times the timepoints. At the default 40 μs slot and τ = 2 μs the chain settles, no clock is added, and the error without it is below 12 μV. Resistive DC paths keep the isolated nodes defined. The selected pixel's internal voltages and shared readout nodes are saved. Pixel zero is selected by default. Every other pixel remains electrically present. Static front-end switches use voltage-controlled conductance with the same on/off resistance in DC, AC and transient analyses. Dynamic pixel switches use the ngspice SW model. [ngspice manual](https://ngspice.sourceforge.io/docs.html)
 
 Python linearly interpolates the final ADC node at each aperture, clips to the converter range and computes min(2ᴺ−1, floor(2ᴺ × Vclipped/Vref)). The simulator reshapes these integer codes in read order. Each unclipped code represents a bin of width Vref/2ᴺ. The quantization experiment uses its midpoint to estimate the input voltage.
 
