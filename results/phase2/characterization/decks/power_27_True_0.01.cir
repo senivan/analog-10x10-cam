@@ -193,12 +193,20 @@ Vrg srcrg 0 PWL(0 0 1e-06 0 1.02e-06 9 2.5e-05 9 2.502e-05 0)
 Rrg srcrg rg 33
 Vsg srcsg 0 PWL(0 0 0.010017 0 0.01001702 9 0.010025 9 0.01002502 0)
 Rsg srcsg sg 33
-Vrow0 srcrow0 0 PWL(0 0 0.01003 0 0.01003002 9 0.0100699 9 0.01006992 0)
+Vpcol srcpcol 0 PWL(0 0 0.01003 0 0.01003002 9 0.010031 9 0.01003102 0)
+Rpcol srcpcol pcol 33
+Vpbus srcpbus 0 PWL(0 0 0.01003 0 0.01003002 9 0.010031 9 0.01003102 0)
+Rpbus srcpbus pbus 33
+Xprebr br nominal pbus pass
+Xprebs bs nominal pbus pass
+Vrow0 srcrow0 0 PWL(0 0 0.0100311 0 0.01003112 9 0.0100699 9 0.01006992 0)
 Rrow0 srcrow0 row0 33
-Vcol0 srccol0 0 PWL(0 0 0.01003 0 0.01003002 9 0.0100699 9 0.01006992 0)
+Vcol0 srccol0 0 PWL(0 0 0.0100311 0 0.01003112 9 0.0100699 9 0.01006992 0)
 Rcol0 srccol0 col0 33
 Xmuxbr0 br0_0 br col0 pass
+Xprebr0 br0_0 nominal pcol pass
 Xmuxbs0 bs0_0 bs col0 pass
+Xprebs0 bs0_0 nominal pcol pass
 Iphoto0 pd0 0 1.98e-10
 X0 pd0 vr rst rg sg row0 br0_0 bs0_0 vp vn pixel ci=1e-10 ch=1e-09 rl=1000000000000.0 dark=7e-11
 Cbr0_0 br0_0 0 1p
@@ -211,6 +219,6 @@ Xafe br bs nominal black high vp vn cds pga filtered adc chain
 .ends bank0
 .save v(adc0) v(cds0) v(pga0) v(filtered0) v(br0) v(bs0) v(xb0.pd0) v(xb0.x0.hr) v(xb0.x0.hs)
 .temp 27
-.options method=gear gmin=1e-15 reltol=2e-5 vntol=1e-7 abstol=1e-14
+.options method=gear gmin=1e-15 reltol=2e-5 vntol=1e-7 abstol=1e-13
 .tran 4.000000000000001e-06 0.01007 0 0.0003333333333333333
 .end

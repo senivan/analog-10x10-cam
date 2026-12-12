@@ -98,7 +98,7 @@ Reference arrays of 32 pixels or more are solved as verified, parallel readout s
 | Reference 10×10 | 2.9 s | 0.15 s |
 | Reference 32×32 | 251 s | 1.0 s |
 | Reference 128×128 | ≈ 18 h (extrapolated) | 18.6 s |
-| Components 10×10, 10 partitioned banks | 12.7 s | 2.0 s |
-| Components 10×10, one bank | 122 s | 122 s (needs one coupled solve) |
+| Components 10×10, 10 partitioned banks | 12.7 s | 2.6 s |
+| Components 10×10, one bank | 122 s | 180 s |
 
 `--solver monolithic` restores the single-deck solve. `--segment` sets the pixels per segment, and `--workers` caps the number of parallel ngspice processes. Parallel solves need the ngspice console program; without it, decks run one at a time through the shared library. Each capture writes `solve.json`, which records the solver, the deck count and the measured segment agreement. [Method, verification and limits](docs/performance.md)

@@ -59,11 +59,11 @@ The 128×128 run solves 1,024 decks with a 390 MB peak Python footprint, mostly 
 
 Physical banks (`--channels K --partitioned`) were already independent solves. They now run in parallel, with bit-identical voltages:
 
-| Components, random light | Sequential | Parallel |
-|---|---:|---:|
-| 10×10, 5 banks | 16.0 s | 3.5 s |
-| 10×10, 10 banks | 12.7 s | 2.0 s |
-| 16×16, 16 banks | 47.7 s | 7.4 s |
+| Components, random light | Sequential | Parallel | Parallel, with readout precharge |
+|---|---:|---:|---:|
+| 10×10, 5 banks | 16.0 s | 3.5 s | 6.6 s |
+| 10×10, 10 banks | 12.7 s | 2.0 s | 2.6 s |
+| 16×16, 16 banks | 47.7 s | 7.4 s | 12.5 s |
 
 Time segmentation is **not** used for the component circuit, because its pixels are electrically coupled. All pixels share the buffered reset reference (TL081 + 100 Ω), and the global reset and track gates are driven through 33 Ω into every pixel's MOS gate capacitance. Each column line is loaded by the junction and overlap capacitance of every row's select switches. A 12-row, one-column bank was solved with half of its rows removed:
 
