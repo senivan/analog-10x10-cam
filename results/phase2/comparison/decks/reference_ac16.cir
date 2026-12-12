@@ -25,10 +25,14 @@ Vcds cg 0 3.3
 Vbypass bg 0 0
 Xref br ref cg select
 Xnom nominal ref bg select
-Rplus ref plus 1meg
-Rblack plus black 1meg
-Rminus bs minus 1meg
-Rdiff cds minus 1meg
+* Unity buffers: the selected reference and the signal bus drive the arms
+* through ~0 ohm, so bus and selector-switch resistance cause no gain error.
+Xbufr ref rb rb amp
+Xbufs bs sb sb amp
+Rplus rb plus 10k
+Rblack plus black 10k
+Rminus sb minus 10k
+Rdiff cds minus 10k
 Xdiff plus minus cds amp
 Xgain cds fb pga amp
 Vmulti multi 0 3.3

@@ -95,6 +95,11 @@ def clock(intervals):
     return pwl(points)
 
 
+def precharge(cfg: Config) -> float:
+    """Column and bus precharge pulse length at the start of each select."""
+    return min(1e-6, 0.05 * cfg.slot)
+
+
 def ref_divider(name: str, voltage: float, cfg: Config) -> str:
     # 10k potentiometer from local regulated supply, buffered wiper.
     fraction = voltage / cfg.supply
@@ -131,17 +136,26 @@ def bank(cfg, k, label, levels, times, factors, timing):
     control("rst", [(0, START - 5e-6)])
     control("rg", [(1e-6, START)])
     control("sg", [(timing.close - 8e-6, timing.close)])
-    for r in range(cfg.rows):
-        begin = timing.read + r * width * cfg.slot
-        control(f"row{r}", [(begin, begin + width * cfg.slot - 0.1e-6)])
+    # Precharge: columns before each row select, buses before each column
+    # select, both to the nominal reset level.
+    pre = precharge(cfg)
+    rows = [timing.read + r * width * cfg.slot for r in range(cfg.rows)]
+    slots = [timing.read + i * cfg.slot for i in range(cfg.rows * width)]
+    control("pcol", [(t, t + pre) for t in rows])
+    control("pbus", [(t, t + pre) for t in slots])
+    for bus in ("br", "bs"):
+        lines.append(f"Xpre{bus} {bus} nominal pbus pass")
+    for r, begin in enumerate(rows):
+        control(f"row{r}", [(begin + pre + 0.1e-6, begin + width * cfg.slot - 0.1e-6)])
     for j, c in enumerate(cols):
         intervals = []
         for r in range(cfg.rows):
             begin = timing.read + (r * width + j) * cfg.slot
-            intervals.append((begin, begin + cfg.slot - 0.1e-6))
+            intervals.append((begin + pre + 0.1e-6, begin + cfg.slot - 0.1e-6))
         control(f"col{j}", intervals)
         for bus in ("br", "bs"):
             lines.append(f"Xmux{bus}{j} {bus}{j}_0 {bus} col{j} pass")
+            lines.append(f"Xpre{bus}{j} {bus}{j}_0 nominal pcol pass")
         for r in range(cfg.rows):
             i = r * len(cols) + j
             lines.append(f"Iphoto{i} pd{i} 0 {current_source(times,levels[:,r,c],cfg)}")

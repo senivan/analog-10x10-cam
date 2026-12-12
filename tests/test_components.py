@@ -104,13 +104,30 @@ def test_deck_and_model_boundaries():
     net = build(cfg, frames("point", cfg), timing_for(cfg))
     assert net.count(" vp vn pixel ci=") == 32
     assert net.count(" filtered adc chain") == 3
-    assert net.count(" 33\n") == 3 * (3 + 4) + 8
+    # Per bank: reset, two track gates, two precharge lines and four rows.
+    assert net.count(" 33\n") == 3 * (3 + 2 + 4) + 8
+    assert net.count(" nominal pcol pass") == 2 * 8
     assert ".model gate sw" not in net.lower() and "bfollower" not in net.lower()
     assert net.count(".save ") == 1 and "v(adc2)" in net
     with pytest.raises(ValueError):
         replace(cfg, channels=9)
     with pytest.raises(ValueError):
         replace(cfg, probe_col=8)
+
+
+def test_precharge_removes_readout_memory(tmp_path):
+    # Without precharge each hold capacitor shared charge with column and bus
+    # wires still at the previous pixel's level: dark pixels after a bright
+    # one read up to 37 mV high and the first row of a flat field read low.
+    cfg = Config(model="components", rows=3, cols=4, tolerance=0)
+    flat = acquire(cfg, [(0.0, np.full((3, 4), 0.5))], tmp_path / "flat.cir")
+    # 0.1 mV (1/8 LSB): column 0's switch closes with the row gate and reads
+    # about 50 uV high from their combined injection.
+    assert np.ptp(flat.volts) < 100e-6 and np.ptp(flat.codes) == 0
+    board = acquire(cfg, frames("checkerboard", cfg), tmp_path / "board.cir")
+    bright = (np.indices((3, 4)).sum(axis=0) % 2).astype(bool)
+    bright = bright if board.volts[bright].mean() > board.volts[~bright].mean() else ~bright
+    assert np.ptp(board.volts[bright]) < 100e-6 and np.ptp(board.volts[~bright]) < 100e-6
 
 
 def test_identical_bank_reuse_and_probe(tmp_path):

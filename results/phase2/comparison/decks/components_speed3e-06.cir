@@ -193,14 +193,22 @@ Vrg srcrg 0 PWL(0 0 1e-06 0 1.02e-06 9 2.5e-05 9 2.502e-05 0)
 Rrg srcrg rg 33
 Vsg srcsg 0 PWL(0 0 0.010017 0 0.01001702 9 0.010025 9 0.01002502 0)
 Rsg srcsg sg 33
-Vrow0 srcrow0 0 PWL(0 0 0.01003 0 0.01003002 9 0.0100389 9 0.01003892 0)
+Vpcol srcpcol 0 PWL(0 0 0.01003 0 0.01003002 9 0.01003015 9 0.01003017 0 0.010039 0 0.01003902 9 0.01003915 9 0.01003917 0)
+Rpcol srcpcol pcol 33
+Vpbus srcpbus 0 PWL(0 0 0.01003 0 0.01003002 9 0.01003015 9 0.01003017 0 0.010033 0 0.01003302 9 0.01003315 9 0.01003317 0 0.010036 0 0.01003602 9 0.01003615 9 0.01003617 0 0.010039 0 0.01003902 9 0.01003915 9 0.01003917 0 0.010042 0 0.01004202 9 0.01004215 9 0.01004217 0 0.010045 0 0.01004502 9 0.01004515 9 0.01004517 0)
+Rpbus srcpbus pbus 33
+Xprebr br nominal pbus pass
+Xprebs bs nominal pbus pass
+Vrow0 srcrow0 0 PWL(0 0 0.01003025 0 0.01003027 9 0.0100389 9 0.01003892 0)
 Rrow0 srcrow0 row0 33
-Vrow1 srcrow1 0 PWL(0 0 0.010039 0 0.01003902 9 0.0100479 9 0.01004792 0)
+Vrow1 srcrow1 0 PWL(0 0 0.01003925 0 0.01003927 9 0.0100479 9 0.01004792 0)
 Rrow1 srcrow1 row1 33
-Vcol0 srccol0 0 PWL(0 0 0.01003 0 0.01003002 9 0.0100329 9 0.01003292 0 0.010039 0 0.01003902 9 0.0100419 9 0.01004192 0)
+Vcol0 srccol0 0 PWL(0 0 0.01003025 0 0.01003027 9 0.0100329 9 0.01003292 0 0.01003925 0 0.01003927 9 0.0100419 9 0.01004192 0)
 Rcol0 srccol0 col0 33
 Xmuxbr0 br0_0 br col0 pass
+Xprebr0 br0_0 nominal pcol pass
 Xmuxbs0 bs0_0 bs col0 pass
+Xprebs0 bs0_0 nominal pcol pass
 Iphoto0 pd0 0 0.0
 X0 pd0 vr rst rg sg row0 br0_0 bs0_0 vp vn pixel ci=1e-10 ch=1e-09 rl=1000000000000.0 dark=7e-11
 Cbr0_0 br0_0 0 1p
@@ -211,10 +219,12 @@ Cbr0_1 br0_1 0 1p
 Rbr0_1 br0_1 br0_0 .1
 Cbs0_1 bs0_1 0 1p
 Rbs0_1 bs0_1 bs0_0 .1
-Vcol1 srccol1 0 PWL(0 0 0.010033 0 0.01003302 9 0.0100359 9 0.01003592 0 0.010042 0 0.01004202 9 0.0100449 9 0.01004492 0)
+Vcol1 srccol1 0 PWL(0 0 0.01003325 0 0.01003327 9 0.0100359 9 0.01003592 0 0.01004225 0 0.01004227 9 0.0100449 9 0.01004492 0)
 Rcol1 srccol1 col1 33
 Xmuxbr1 br1_0 br col1 pass
+Xprebr1 br1_0 nominal pcol pass
 Xmuxbs1 bs1_0 bs col1 pass
+Xprebs1 bs1_0 nominal pcol pass
 Iphoto1 pd1 0 1.98e-08
 X1 pd1 vr rst rg sg row0 br1_0 bs1_0 vp vn pixel ci=1e-10 ch=1e-09 rl=1000000000000.0 dark=7e-11
 Cbr1_0 br1_0 0 1p
@@ -225,10 +235,12 @@ Cbr1_1 br1_1 0 1p
 Rbr1_1 br1_1 br1_0 .1
 Cbs1_1 bs1_1 0 1p
 Rbs1_1 bs1_1 bs1_0 .1
-Vcol2 srccol2 0 PWL(0 0 0.010036 0 0.01003602 9 0.0100389 9 0.01003892 0 0.010045 0 0.01004502 9 0.0100479 9 0.01004792 0)
+Vcol2 srccol2 0 PWL(0 0 0.01003625 0 0.01003627 9 0.0100389 9 0.01003892 0 0.01004525 0 0.01004527 9 0.0100479 9 0.01004792 0)
 Rcol2 srccol2 col2 33
 Xmuxbr2 br2_0 br col2 pass
+Xprebr2 br2_0 nominal pcol pass
 Xmuxbs2 bs2_0 bs col2 pass
+Xprebs2 bs2_0 nominal pcol pass
 Iphoto2 pd2 0 0.0
 X2 pd2 vr rst rg sg row0 br2_0 bs2_0 vp vn pixel ci=1e-10 ch=1e-09 rl=1000000000000.0 dark=7e-11
 Cbr2_0 br2_0 0 1p
@@ -247,6 +259,6 @@ Xafe br bs nominal black high vp vn cds pga filtered adc chain
 .ends bank0
 .save v(adc0) v(cds0) v(pga0) v(filtered0) v(br0) v(bs0) v(xb0.pd5) v(xb0.x5.hr) v(xb0.x5.hs)
 .temp 27.0
-.options method=gear gmin=1e-15 reltol=2e-5 vntol=1e-7 abstol=1e-14
+.options method=gear gmin=1e-15 reltol=2e-5 vntol=1e-7 abstol=1e-13
 .tran 3e-07 0.010048000000000001 0 0.0003333333333333333
 .end
