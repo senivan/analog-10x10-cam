@@ -1,7 +1,8 @@
 """Local Streamlit instrument. Launch with streamlit run app.py."""
 
+from hashlib import sha256
 from pathlib import Path
-from tempfile import mkdtemp
+from tempfile import NamedTemporaryFile, mkdtemp
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -75,8 +76,21 @@ if "directory" not in st.session_state:
     st.session_state.directory = Path(mkdtemp(prefix="capture-", dir="results/ui"))
 out = st.session_state.directory
 if upload:
-    input_file = out / "input"
-    input_file.write_bytes(upload.getvalue())
+    # Streamlit reruns this script on every widget change, and a new run can
+    # start while an earlier one is still reading the image. Never rewrite the
+    # file in place: store each upload once, under its content hash, and only
+    # rename it into place after it is complete.
+    data = upload.getvalue()
+    suffix = Path(upload.name).suffix.lower()
+    input_file = out / f"input-{sha256(data).hexdigest()[:16]}{suffix}"
+    if not input_file.exists():
+        with NamedTemporaryFile(dir=out, suffix=".part", delete=False) as part:
+            part.write(data)
+        try:
+            Path(part.name).replace(input_file)
+        except PermissionError:
+            # Another run already placed identical bytes and has the file open.
+            Path(part.name).unlink(missing_ok=True)
     source = str(input_file)
 stimulus = frames(source, cfg)
 left, right = st.columns(2)
