@@ -16,7 +16,14 @@ import streamlit as st
 from camera.circuits.components import columns, timing_for
 from camera.cli import save_capture
 from camera.controller.timing import START, Timing
+from camera.optics.drawing import (
+    blank_canvas,
+    encode_srgb_png,
+    resample_canvas,
+    save_scene_png,
+)
 from camera.optics.scenes import PATTERNS, frames
+from camera.ui import render_pixel_editor
 from camera.schematic import (
     PHASES,
     export_ltspice_asc,
@@ -163,7 +170,7 @@ status_slot = st.empty()
 _init_status_state()
 
 panel = st.sidebar
-source = panel.selectbox("Optical input", (*PATTERNS, "Image file"), index=1)
+source = panel.selectbox("Optical input", (*PATTERNS, "Image file", "Draw"), index=1)
 upload = (
     panel.file_uploader(
         "sRGB image", type=["png", "jpg", "jpeg", "bmp", "tiff", "webp"]
@@ -301,27 +308,71 @@ if "directory" not in st.session_state:
     st.session_state.directory = Path(mkdtemp(prefix="capture-", dir="results/ui"))
 out = st.session_state.directory
 
-if upload:
-    # Streamlit reruns this script on every widget change, and a new run can
-    # start while an earlier one is still reading the image. Never rewrite the
-    # file in place: store each upload once, under its content hash, and only
-    # rename it into place after it is complete.
-    data = upload.getvalue()
-    suffix = Path(upload.name).suffix.lower()
-    input_file = out / f"input-{sha256(data).hexdigest()[:16]}{suffix}"
-    if not input_file.exists():
-        with NamedTemporaryFile(dir=out, suffix=".part", delete=False) as part:
-            part.write(data)
-        try:
-            Path(part.name).replace(input_file)
-            _log_event(f"Staged uploaded image '{upload.name}' ({len(data):,} bytes)")
-        except PermissionError:
-            # Another run already placed identical bytes and has the file open.
-            Path(part.name).unlink(missing_ok=True)
-    source = str(input_file)
+drawn_grid: np.ndarray | None = None
+if source == "Draw":
+    if "draw_canonical" not in st.session_state:
+        initial = blank_canvas(cfg.rows, cfg.cols)
+        st.session_state.draw_canonical = initial
+        st.session_state.draw_grid = initial.copy()
+    elif st.session_state.draw_grid.shape != (cfg.rows, cfg.cols):
+        st.session_state.draw_grid = resample_canvas(
+            st.session_state.draw_canonical, cfg.rows, cfg.cols
+        )
+    drawn_grid = st.session_state.draw_grid
 
-stimulus = frames(source, cfg)
-scene_sig = (source, cfg.rows, cfg.cols, len(stimulus), round(cfg.exposure, 9))
+    editor_hdr, editor_dl = st.columns([3.0, 1.0], vertical_alignment="center")
+    editor_hdr.subheader("Pixel Grid Editor")
+    dl_slot = editor_dl.empty()
+
+    edit = render_pixel_editor(
+        drawn_grid,
+        probe_row=cfg.probe_row,
+        probe_col=cfg.probe_col,
+        key="pixel_editor",
+    )
+    if edit is not None:
+        token, edited_grid = edit
+        if (
+            token != st.session_state.get("draw_last_token")
+            and edited_grid.shape == (cfg.rows, cfg.cols)
+        ):
+            st.session_state.draw_last_token = token
+            st.session_state.draw_canonical = edited_grid
+            st.session_state.draw_grid = edited_grid
+            drawn_grid = edited_grid
+
+    dl_slot.download_button(
+        "Download PNG",
+        data=encode_srgb_png(drawn_grid),
+        file_name=f"drawing_{cfg.rows}x{cfg.cols}.png",
+        mime="image/png",
+        key="download_drawing_png",
+    )
+    stimulus = [(0.0, drawn_grid.astype(float))]
+    draw_hash = sha256(drawn_grid.tobytes()).hexdigest()[:12]
+    scene_sig = ("Draw", draw_hash, cfg.rows, cfg.cols, len(stimulus), round(cfg.exposure, 9))
+else:
+    if upload:
+        # Streamlit reruns this script on every widget change, and a new run can
+        # start while an earlier one is still reading the image. Never rewrite the
+        # file in place: store each upload once, under its content hash, and only
+        # rename it into place after it is complete.
+        data = upload.getvalue()
+        suffix = Path(upload.name).suffix.lower()
+        input_file = out / f"input-{sha256(data).hexdigest()[:16]}{suffix}"
+        if not input_file.exists():
+            with NamedTemporaryFile(dir=out, suffix=".part", delete=False) as part:
+                part.write(data)
+            try:
+                Path(part.name).replace(input_file)
+                _log_event(f"Staged uploaded image '{upload.name}' ({len(data):,} bytes)")
+            except PermissionError:
+                # Another run already placed identical bytes and has the file open.
+                Path(part.name).unlink(missing_ok=True)
+        source = str(input_file)
+
+    stimulus = frames(source, cfg)
+    scene_sig = (source, cfg.rows, cfg.cols, len(stimulus), round(cfg.exposure, 9))
 if st.session_state.get("last_scene_sig") != scene_sig:
     st.session_state.last_scene_sig = scene_sig
     _log_event(
@@ -405,8 +456,11 @@ if panel.button("Acquire"):
         result = outcome["result"]
         _log_event("Saving capture outputs...")
         save_capture(out, cfg, result)
+        if drawn_grid is not None:
+            save_scene_png(out / "scene.png", drawn_grid)
         st.session_state.capture = result
         st.session_state.settings = cfg
+        st.session_state.capture_scene_sig = scene_sig
         solve = result.diagnostics
         _log_event(
             f"Saved capture to {out} ({result.seconds:.2f} s, "
@@ -445,6 +499,7 @@ st.subheader("Circuit Schematic")
 def _cir_for_download() -> str:
     if (
         st.session_state.get("settings") == cfg
+        and st.session_state.get("capture_scene_sig") == scene_sig
         and (out / "camera.cir").exists()
     ):
         return (out / "camera.cir").read_text(encoding="utf-8")
@@ -475,7 +530,7 @@ circuit_snap = None
 if "capture" in st.session_state:
     phase = st.radio("Annotated phase", PHASES, index=2, horizontal=True)
     used = st.session_state.settings
-    stale = used != cfg
+    stale = used != cfg or st.session_state.get("capture_scene_sig") != scene_sig
     if used.model == cfg.model:
         circuit_snap = extract_snapshot(
             used, st.session_state.capture, phase, stale=stale
